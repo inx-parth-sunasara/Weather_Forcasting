@@ -1,0 +1,35 @@
+# Branding and title configurations
+
+branding:
+  brand_url: "WWW.SPARTANWEATHER.COM"
+  default_region: "CONUS_mercator"
+  line_style: "pivotal_style"  # Options: "default" | "pivotal_style"
+  show_station_numbers: true
+  pivotal_line_px_per_970: 1.0  # Scales line width proportionally (~1.0 pt / ~2.0 px at 2100 wide)
+  graticule:
+    enabled: true
+    interval_deg: 10
+    color: "gray"
+    width: 0.4
+    style: "dotted"
+    alpha: 0.5
+  models:
+    gfs:
+      show_latlon_ticks: true
+      logo:
+        asset: "Spartan Icon Medium.png"
+        width_fraction: 0.148
+        position: [0.015, 0.015]
+      spear:
+        asset: "Spear_Sized.png"
+        # Aligned directly under brand URL, right edge aligned
+        position: [0.97, 0.952]
+    hrrr:
+      show_latlon_ticks: true
+      logo:
+        asset: "Spartan Icon HRRR.png"
+        width_fraction: 0.148
+        position: [0.015, 0.015]
+      spear:
+        asset: "Spear_Sized.png"
+        position: [0.97, 0.952]

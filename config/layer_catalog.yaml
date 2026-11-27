@@ -1,0 +1,1399 @@
+version: '1.0'
+description: Comprehensive model layer catalog per contract section 2.13
+models:
+  GFS:
+  - name: 2mT
+    category: direct
+    source_variable: TMP
+    source_level: 2 m above ground
+    units: °F
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: 2m dewpoint
+    category: direct
+    source_variable: DPT
+    source_level: 2 m above ground
+    units: °F
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: 10m winds
+    category: direct
+    source_variable: UGRD/VGRD
+    source_level: 10 m above ground
+    units: kts
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: MSLP
+    category: direct
+    source_variable: PRMSL
+    source_level: mean sea level
+    units: hPa
+    needs_pivotal_colorbar: 'no'
+    status: built
+  - name: 850 temp
+    category: pressure_level
+    source_variable: TMP
+    source_level: 850 mb
+    units: °C
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 500mb hgt
+    category: pressure_level
+    source_variable: HGT
+    source_level: 500 mb
+    units: dam
+    needs_pivotal_colorbar: 'no'
+    status: planned
+  - name: 850 mb wind
+    category: pressure_level
+    source_variable: UGRD/VGRD
+    source_level: 850 mb
+    units: kts
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 500mb wind
+    category: pressure_level
+    source_variable: UGRD/VGRD
+    source_level: 500 mb
+    units: kts
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 300mb winds
+    category: pressure_level
+    source_variable: UGRD/VGRD
+    source_level: 300 mb
+    units: kts
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: 200mb winds
+    category: pressure_level
+    source_variable: UGRD/VGRD
+    source_level: 200 mb
+    units: kts
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: 850 mb rel vort
+    category: derived
+    source_variable: ABSV/VORT
+    source_level: 850 mb
+    units: 10^-5 s^-1
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 500mb rel vort
+    category: derived
+    source_variable: ABSV/VORT
+    source_level: 500 mb
+    units: 10^-5 s^-1
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 850mb rel hum
+    category: pressure_level
+    source_variable: RH
+    source_level: 850 mb
+    units: '%'
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: 700mb rel hum
+    category: pressure_level
+    source_variable: RH
+    source_level: 700 mb
+    units: '%'
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: 500 mb rel hum
+    category: pressure_level
+    source_variable: RH
+    source_level: 500 mb
+    units: '%'
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: 700-300mb rel hum
+    category: derived
+    source_variable: RH
+    source_level: 700-300 mb layer
+    units: '%'
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: cape
+    category: direct
+    source_variable: CAPE
+    source_level: surface
+    units: J/kg
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: cin
+    category: direct
+    source_variable: CIN
+    source_level: surface
+    units: J/kg
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: MU CAPE
+    category: direct
+    source_variable: CAPE
+    source_level: most unstable parcel
+    units: J/kg
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: LI
+    category: derived
+    source_variable: LFTX
+    source_level: surface
+    units: °C
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: LCL
+    category: derived
+    source_variable: HGT
+    source_level: lifting condensation level
+    units: m
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: Helicity
+    category: derived
+    source_variable: HLCY
+    source_level: 0-3000 m above ground
+    units: m^2/s^2
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: supercell comp
+    category: derived
+    source_variable: SCP (derived from CAPE, Shear, SRH)
+    source_level: column
+    units: index
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: deep layer wind shear
+    category: derived
+    source_variable: UGRD/VGRD diff (0-6km)
+    source_level: surface to 6km
+    units: kts
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: lapse rates 700-500mb
+    category: derived
+    source_variable: dT/dz
+    source_level: 700-500 mb
+    units: °C/km
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 1000-500mb thick
+    category: derived
+    source_variable: HGT diff (500mb - 1000mb)
+    source_level: 1000-500 mb
+    units: dam
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: tot precip
+    category: accumulation
+    source_variable: APCP
+    source_level: surface
+    units: in
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: 6h precip
+    category: accumulation
+    source_variable: APCP
+    source_level: surface (6hr)
+    units: in
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: 3/6/12/24/48/120 QPF
+    category: accumulation
+    source_variable: APCP
+    source_level: surface (stepped deltas)
+    units: in
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: snowfall
+    category: accumulation
+    source_variable: ASNOW / WEASD*10
+    source_level: surface
+    units: in
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 24hr snowfall
+    category: accumulation
+    source_variable: ASNOW (24hr delta)
+    source_level: surface
+    units: in
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: snow depth
+    category: direct
+    source_variable: SNOD
+    source_level: surface
+    units: in
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: precip type
+    category: direct
+    source_variable: CRAIN, CSNOW, CFRZR, CICEP
+    source_level: surface
+    units: category (rain/snow/ice/mix)
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: precip type & MSLP
+    category: derived
+    source_variable: PTYPE + PRMSL
+    source_level: surface
+    units: category + hPa
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: pwat
+    category: direct
+    source_variable: PWAT
+    source_level: entire atmosphere
+    units: in
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: integrated vapor transport
+    category: derived
+    source_variable: IVT (q * V integrated)
+    source_level: entire atmosphere
+    units: kg/m/s
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: heat index
+    category: derived
+    source_variable: Rothfusz regression (TMP + DPT)
+    source_level: 2 m above ground
+    units: °F
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: total cloud cover
+    category: direct
+    source_variable: TCDC
+    source_level: entire atmosphere
+    units: '%'
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: 24 MSLP change
+    category: derived
+    source_variable: PRMSL(t) - PRMSL(t-24h)
+    source_level: mean sea level
+    units: hPa
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: Downward short wave flux
+    category: direct
+    source_variable: DSWRF
+    source_level: surface
+    units: W/m^2
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: tropopuase press
+    category: pressure_level
+    source_variable: PRES
+    source_level: tropopause
+    units: hPa
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: troppause theta
+    category: pressure_level
+    source_variable: POT
+    source_level: tropopause
+    units: K
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 330k Pot vort
+    category: pressure_level
+    source_variable: PVORT
+    source_level: 330 K isentropic level
+    units: PVU
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 700mb temp adv
+    category: derived
+    source_variable: -V dot grad(T)
+    source_level: 700 mb
+    units: °C/hr
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 850mb temp adv
+    category: derived
+    source_variable: -V dot grad(T)
+    source_level: 850 mb
+    units: °C/hr
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 700mb temp, wind, mslp
+    category: derived
+    source_variable: TMP(700mb) + U/V(700mb) + PRMSL
+    source_level: composite
+    units: °C / kts / hPa
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 850mb temp, wind, mslp
+    category: derived
+    source_variable: TMP(850mb) + U/V(850mb) + PRMSL
+    source_level: composite
+    units: °C / kts / hPa
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 500mb height anom
+    category: anomaly
+    source_variable: HGT - HGT_clim
+    source_level: 500 mb
+    units: m
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+    blocked: Requires 30-year reanalysis climatology (CFSR/ERA5)
+  - name: 500 mb Z Norm anom
+    category: anomaly
+    source_variable: (HGT - HGT_clim)/sigma
+    source_level: 500 mb
+    units: std dev
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+    blocked: Requires 30-year reanalysis climatology (CFSR/ERA5)
+  - name: 2mT anom
+    category: anomaly
+    source_variable: TMP - TMP_clim
+    source_level: 2 m above ground
+    units: °F
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+    blocked: Requires 30-year reanalysis climatology (CFSR/ERA5)
+  - name: 1davg 2mt anom C
+    category: anomaly
+    source_variable: TMP_1d_avg - TMP_clim
+    source_level: 2 m above ground
+    units: °C
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+    blocked: Requires 30-year reanalysis climatology
+  - name: 1davg 2mt anom F
+    category: anomaly
+    source_variable: TMP_1d_avg - TMP_clim
+    source_level: 2 m above ground
+    units: °F
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+    blocked: Requires 30-year reanalysis climatology
+  - name: 5d 2mt anom C
+    category: anomaly
+    source_variable: TMP_5d_avg - TMP_clim
+    source_level: 2 m above ground
+    units: °C
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+    blocked: Requires 30-year reanalysis climatology
+  - name: 5d 2mt anom F
+    category: anomaly
+    source_variable: TMP_5d_avg - TMP_clim
+    source_level: 2 m above ground
+    units: °F
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+    blocked: Requires 30-year reanalysis climatology
+  - name: 7d avg 2mt anom C
+    category: anomaly
+    source_variable: TMP_7d_avg - TMP_clim
+    source_level: 2 m above ground
+    units: °C
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+    blocked: Requires 30-year reanalysis climatology
+  - name: 7d 2mt anom F
+    category: anomaly
+    source_variable: TMP_7d_avg - TMP_clim
+    source_level: 2 m above ground
+    units: °F
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+    blocked: Requires 30-year reanalysis climatology
+  - name: precip % of normal
+    category: anomaly
+    source_variable: (APCP / APCP_clim) * 100
+    source_level: surface
+    units: '%'
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+    blocked: Requires precip climatology baseline
+  - name: total precip anom
+    category: anomaly
+    source_variable: APCP - APCP_clim
+    source_level: surface
+    units: in
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+    blocked: Requires precip climatology baseline
+  - name: pwat anom
+    category: anomaly
+    source_variable: PWAT - PWAT_clim
+    source_level: entire atmosphere
+    units: in
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+    blocked: Requires PWAT climatology baseline
+  - name: pwat % anom
+    category: anomaly
+    source_variable: (PWAT / PWAT_clim) * 100
+    source_level: entire atmosphere
+    units: '%'
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+    blocked: Requires PWAT climatology baseline
+  - name: sim IR sat
+    category: external_source
+    source_variable: Synthetic GOES-16 Ch13 (UPP post-processed)
+    source_level: top of atmosphere
+    units: K / brightness temp
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+    blocked: Not present in standard GFS pgrb2; requires UPP synthetic satellite module
+      or GOES feed
+  - name: 250mb hemisphere (thredds)
+    category: external_source
+    source_variable: UGRD/VGRD
+    source_level: 250 mb northern hemisphere
+    units: kts
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+    blocked: THREDDS-only hemisphere domain product
+  HRRR:
+  - name: 2m temp
+    category: direct
+    source_variable: TMP
+    source_level: 2 m above ground
+    units: °F
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 2m dewpoint
+    category: direct
+    source_variable: DPT
+    source_level: 2 m above ground
+    units: °F
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 10m winds
+    category: direct
+    source_variable: UGRD/VGRD
+    source_level: 10 m above ground
+    units: kts
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 10m wind gusts
+    category: direct
+    source_variable: GUST
+    source_level: surface
+    units: kts
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: MSLP
+    category: direct
+    source_variable: MSLMA/PRMSL
+    source_level: mean sea level
+    units: hPa
+    needs_pivotal_colorbar: 'no'
+    status: planned
+  - name: 925hPa temp
+    category: pressure_level
+    source_variable: TMP
+    source_level: 925 mb
+    units: °C
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 850 temp
+    category: pressure_level
+    source_variable: TMP
+    source_level: 850 mb
+    units: °C
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 700 temp
+    category: pressure_level
+    source_variable: TMP
+    source_level: 700 mb
+    units: °C
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 850 winds
+    category: pressure_level
+    source_variable: UGRD/VGRD
+    source_level: 850 mb
+    units: kts
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 700 winds
+    category: pressure_level
+    source_variable: UGRD/VGRD
+    source_level: 700 mb
+    units: kts
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 500 winds
+    category: pressure_level
+    source_variable: UGRD/VGRD
+    source_level: 500 mb
+    units: kts
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 300 winds
+    category: pressure_level
+    source_variable: UGRD/VGRD
+    source_level: 300 mb
+    units: kts
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 250mb winds
+    category: pressure_level
+    source_variable: UGRD/VGRD
+    source_level: 250 mb
+    units: kts
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: CAPE
+    category: direct
+    source_variable: CAPE
+    source_level: surface
+    units: J/kg
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: Reflectivity
+    category: direct
+    source_variable: REFC
+    source_level: entire atmosphere
+    units: dBZ
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: Super Cell Composite
+    category: derived
+    source_variable: SCP (CAPE, shear, SRH)
+    source_level: column
+    units: index
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: Precip & MSLP
+    category: derived
+    source_variable: APCP + MSLMA
+    source_level: surface
+    units: in + hPa
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: Total precip
+    category: accumulation
+    source_variable: APCP
+    source_level: surface
+    units: in
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 1 hour precip
+    category: accumulation
+    source_variable: APCP
+    source_level: surface (1hr delta)
+    units: in
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: Snowfall
+    category: accumulation
+    source_variable: ASNOW / WEASD*10
+    source_level: surface
+    units: in
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: Snow Depth
+    category: direct
+    source_variable: SNOD
+    source_level: surface
+    units: in
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: Surface Hail
+    category: direct
+    source_variable: HAIL
+    source_level: surface
+    units: in
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: Heat Index
+    category: derived
+    source_variable: Rothfusz regression
+    source_level: 2 m above ground
+    units: °F
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: Wind Chill temp
+    category: derived
+    source_variable: NWS wind chill formula
+    source_level: 2 m above ground
+    units: °F
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: clouds
+    category: direct
+    source_variable: TCDC
+    source_level: entire atmosphere
+    units: '%'
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: PWAT
+    category: direct
+    source_variable: PWAT
+    source_level: entire atmosphere
+    units: in
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: Lightning
+    category: external_source
+    source_variable: LTNG (flash density)
+    source_level: entire atmosphere
+    units: flashes/km^2/s
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+    blocked: Requires HRRR nat GRIB / sub-hourly file, not in standard 2D wrfprs
+  - name: Smoke
+    category: external_source
+    source_variable: MASSDEN (Vertically Integrated Smoke)
+    source_level: entire atmosphere
+    units: mg/m^2
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+    blocked: Available only in specialized HRRR-Smoke feed (wrfsfc_smoke), not standard
+      wrfprs
+  - name: IR Satellite
+    category: external_source
+    source_variable: Synthetic 10.3um brightness temp
+    source_level: top of atmosphere
+    units: K
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+    blocked: Synthetic GOES channel output, requires specialized post-processor table
+  - name: Water Vapor
+    category: external_source
+    source_variable: Synthetic 6.2um brightness temp
+    source_level: top of atmosphere
+    units: K
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+    blocked: Synthetic GOES water vapor channel output
+  HAFS-A_and_HAFS-B:
+  - name: Radar & MSLP
+    category: derived
+    source_variable: REFC + PRMSL
+    source_level: composite
+    units: dBZ + hPa
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: MSLP & PWAT
+    category: derived
+    source_variable: PRMSL + PWAT
+    source_level: composite
+    units: hPa + in
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: MSLP & 10m wind
+    category: derived
+    source_variable: PRMSL + UGRD/VGRD
+    source_level: composite
+    units: hPa + kts
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 700-300mb RH
+    category: derived
+    source_variable: RH
+    source_level: 700-300 mb mean
+    units: '%'
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 850 vort
+    category: derived
+    source_variable: ABSV/VORT
+    source_level: 850 mb
+    units: 10^-5 s^-1
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 500 vort
+    category: derived
+    source_variable: ABSV/VORT
+    source_level: 500 mb
+    units: 10^-5 s^-1
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 850mb height & wind
+    category: derived
+    source_variable: HGT + UGRD/VGRD
+    source_level: 850 mb
+    units: dam + kts
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 700mb height & wind
+    category: derived
+    source_variable: HGT + UGRD/VGRD
+    source_level: 700 mb
+    units: dam + kts
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: Simulated IR Satellite
+    category: external_source
+    source_variable: Synthetic IR brightness temp
+    source_level: top of atmosphere
+    units: K
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+    blocked: Non-standard hurricane post-processing table
+  - name: Storm-Centered X-Sections
+    category: external_source
+    source_variable: Storm radius/height vertical cross section
+    source_level: surface to 100mb vertical
+    units: kts/hPa
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+    blocked: Requires moving vortex tracker coordinates (ATCF a-deck/b-deck files)
+      to extract storm-centric radial slices
+  NAM:
+  - name: 2m temp
+    category: direct
+    source_variable: TMP
+    source_level: 2 m above ground
+    units: °F
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 2m dewpoint
+    category: direct
+    source_variable: DPT
+    source_level: 2 m above ground
+    units: °F
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 10m winds
+    category: direct
+    source_variable: UGRD/VGRD
+    source_level: 10 m above ground
+    units: kts
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 10m wind gusts
+    category: direct
+    source_variable: GUST
+    source_level: surface
+    units: kts
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: MSLP
+    category: direct
+    source_variable: PRMSL
+    source_level: mean sea level
+    units: hPa
+    needs_pivotal_colorbar: 'no'
+    status: planned
+  - name: 850hPa temp
+    category: pressure_level
+    source_variable: TMP
+    source_level: 850 mb
+    units: °C
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 700hPa temp
+    category: pressure_level
+    source_variable: TMP
+    source_level: 700 mb
+    units: °C
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 850mb winds
+    category: pressure_level
+    source_variable: UGRD/VGRD
+    source_level: 850 mb
+    units: kts
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 500mb vorticity
+    category: derived
+    source_variable: ABSV/VORT
+    source_level: 500 mb
+    units: 10^-5 s^-1
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 850 hPa RH
+    category: pressure_level
+    source_variable: RH
+    source_level: 850 mb
+    units: '%'
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 700 hPa RH
+    category: pressure_level
+    source_variable: RH
+    source_level: 700 mb
+    units: '%'
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: CAPE
+    category: direct
+    source_variable: CAPE
+    source_level: surface
+    units: J/kg
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: Super Cell Composite
+    category: derived
+    source_variable: SCP
+    source_level: column
+    units: index
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: Snowfall
+    category: accumulation
+    source_variable: ASNOW / WEASD*10
+    source_level: surface
+    units: in
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: Precip & MSLP
+    category: derived
+    source_variable: APCP + PRMSL
+    source_level: surface
+    units: in + hPa
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: Snow Depth
+    category: direct
+    source_variable: SNOD
+    source_level: surface
+    units: in
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: Heat Index
+    category: derived
+    source_variable: Rothfusz regression
+    source_level: 2 m above ground
+    units: °F
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: Wind Chill temp
+    category: derived
+    source_variable: NWS wind chill formula
+    source_level: 2 m above ground
+    units: °F
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: Total precip
+    category: accumulation
+    source_variable: APCP
+    source_level: surface
+    units: in
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 1 hour precip
+    category: accumulation
+    source_variable: APCP
+    source_level: surface (1hr)
+    units: in
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: clouds
+    category: direct
+    source_variable: TCDC
+    source_level: entire atmosphere
+    units: '%'
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: PWAT
+    category: direct
+    source_variable: PWAT
+    source_level: entire atmosphere
+    units: in
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  UKMET:
+  - name: 2m temp
+    category: direct
+    source_variable: TMP
+    source_level: 2 m above ground
+    units: °F
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: MSLP
+    category: direct
+    source_variable: PRMSL
+    source_level: mean sea level
+    units: hPa
+    needs_pivotal_colorbar: 'no'
+    status: planned
+  - name: 500 hPA Geopotential Height
+    category: pressure_level
+    source_variable: HGT
+    source_level: 500 mb
+    units: dam
+    needs_pivotal_colorbar: 'no'
+    status: planned
+  - name: 850mb winds
+    category: pressure_level
+    source_variable: UGRD/VGRD
+    source_level: 850 mb
+    units: kts
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 500mb winds
+    category: pressure_level
+    source_variable: UGRD/VGRD
+    source_level: 500 mb
+    units: kts
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 300mb winds
+    category: pressure_level
+    source_variable: UGRD/VGRD
+    source_level: 300 mb
+    units: kts
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 250mb winds
+    category: pressure_level
+    source_variable: UGRD/VGRD
+    source_level: 250 mb
+    units: kts
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: Snowfall
+    category: accumulation
+    source_variable: ASNOW
+    source_level: surface
+    units: in
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 6hr accum precip
+    category: accumulation
+    source_variable: APCP
+    source_level: surface (6hr)
+    units: in
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: total precip
+    category: accumulation
+    source_variable: APCP
+    source_level: surface
+    units: in
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 500 hPA Geopotential Height Anomaly
+    category: anomaly
+    source_variable: HGT - HGT_clim
+    source_level: 500 mb
+    units: m
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+    blocked: Requires UKMO/ERA5 climatology
+  - name: 2m temp anomaly
+    category: anomaly
+    source_variable: TMP - TMP_clim
+    source_level: 2 m above ground
+    units: °F
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+    blocked: Requires UKMO/ERA5 climatology
+  HIRESW:
+  - name: 2m temp
+    category: direct
+    source_variable: TMP
+    source_level: 2 m above ground
+    units: °F
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 2m dewpoint
+    category: direct
+    source_variable: DPT
+    source_level: 2 m above ground
+    units: °F
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 10m winds
+    category: direct
+    source_variable: UGRD/VGRD
+    source_level: 10 m above ground
+    units: kts
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 10m wind gusts
+    category: direct
+    source_variable: GUST
+    source_level: surface
+    units: kts
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 850 winds
+    category: pressure_level
+    source_variable: UGRD/VGRD
+    source_level: 850 mb
+    units: kts
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 700 winds
+    category: pressure_level
+    source_variable: UGRD/VGRD
+    source_level: 700 mb
+    units: kts
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 500 winds
+    category: pressure_level
+    source_variable: UGRD/VGRD
+    source_level: 500 mb
+    units: kts
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: Soil Temperature (10cm)
+    category: direct
+    source_variable: TSOIL
+    source_level: 0-10 cm below ground
+    units: °F
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: CAPE
+    category: direct
+    source_variable: CAPE
+    source_level: surface
+    units: J/kg
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: Reflectivity
+    category: direct
+    source_variable: REFC
+    source_level: entire atmosphere
+    units: dBZ
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: Super Cell Composite
+    category: derived
+    source_variable: SCP
+    source_level: column
+    units: index
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: Heat Index
+    category: derived
+    source_variable: Rothfusz regression
+    source_level: 2 m above ground
+    units: °F
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: Total precip
+    category: accumulation
+    source_variable: APCP
+    source_level: surface
+    units: in
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 1 hour precip
+    category: accumulation
+    source_variable: APCP
+    source_level: surface (1hr)
+    units: in
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: PWAT
+    category: direct
+    source_variable: PWAT
+    source_level: entire atmosphere
+    units: in
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: Visibility
+    category: direct
+    source_variable: VIS
+    source_level: surface
+    units: miles
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: Clouds
+    category: direct
+    source_variable: TCDC
+    source_level: entire atmosphere
+    units: '%'
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: Lightning
+    category: external_source
+    source_variable: LTNG (flash density)
+    source_level: entire atmosphere
+    units: flashes/km^2/s
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+    blocked: Sub-hourly lightning field, non-standard GRIB table
+  ICON:
+  - name: 2m temp
+    category: direct
+    source_variable: TMP / T_2M
+    source_level: 2 m above ground
+    units: °F
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 2m Max temp
+    category: direct
+    source_variable: TMAX_2M
+    source_level: 2 m above ground
+    units: °F
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 2m Min temp
+    category: direct
+    source_variable: TMIN_2M
+    source_level: 2 m above ground
+    units: °F
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 10m winds
+    category: direct
+    source_variable: UGRD/VGRD / U_10M/V_10M
+    source_level: 10 m above ground
+    units: kts
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: MSLP
+    category: direct
+    source_variable: PRMSL / PMSL
+    source_level: mean sea level
+    units: hPa
+    needs_pivotal_colorbar: 'no'
+    status: planned
+  - name: 850hPa temp
+    category: pressure_level
+    source_variable: TMP / T
+    source_level: 850 mb
+    units: °C
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 500hPa temp
+    category: pressure_level
+    source_variable: TMP / T
+    source_level: 500 mb
+    units: °C
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 850b winds
+    category: pressure_level
+    source_variable: UGRD/VGRD / U/V
+    source_level: 850 mb
+    units: kts
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 300b winds
+    category: pressure_level
+    source_variable: UGRD/VGRD / U/V
+    source_level: 300 mb
+    units: kts
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 250mb winds
+    category: pressure_level
+    source_variable: UGRD/VGRD / U/V
+    source_level: 250 mb
+    units: kts
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 850vorticity
+    category: derived
+    source_variable: VORT
+    source_level: 850 mb
+    units: 10^-5 s^-1
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 500 vorticity
+    category: derived
+    source_variable: VORT
+    source_level: 500 mb
+    units: 10^-5 s^-1
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: Snowfall
+    category: accumulation
+    source_variable: SNOW_CON / SNOW_GSP
+    source_level: surface
+    units: in
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 3hr precip
+    category: accumulation
+    source_variable: TOT_PREC
+    source_level: surface (3hr delta)
+    units: in
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: total precip
+    category: accumulation
+    source_variable: TOT_PREC
+    source_level: surface
+    units: in
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 2m temp anomaly
+    category: anomaly
+    source_variable: TMP - TMP_clim
+    source_level: 2 m above ground
+    units: °F
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+    blocked: Requires DWD/ERA5 climatology
+  - name: 850hPa temp anomaly
+    category: anomaly
+    source_variable: TMP - TMP_clim
+    source_level: 850 mb
+    units: °C
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+    blocked: Requires DWD/ERA5 climatology
+  - name: 500hPa temp anomaly
+    category: anomaly
+    source_variable: TMP - TMP_clim
+    source_level: 500 mb
+    units: °C
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+    blocked: Requires DWD/ERA5 climatology
+  CMC:
+  - name: 2m temp
+    category: direct
+    source_variable: TMP
+    source_level: 2 m above ground
+    units: °F
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 700mb temp
+    category: pressure_level
+    source_variable: TMP
+    source_level: 700 mb
+    units: °C
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 850mb temp
+    category: pressure_level
+    source_variable: TMP
+    source_level: 850 mb
+    units: °C
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 850mb winds
+    category: pressure_level
+    source_variable: UGRD/VGRD
+    source_level: 850 mb
+    units: kts
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 500mb winds
+    category: pressure_level
+    source_variable: UGRD/VGRD
+    source_level: 500 mb
+    units: kts
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 250mb winds
+    category: pressure_level
+    source_variable: UGRD/VGRD
+    source_level: 250 mb
+    units: kts
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 850mb vort
+    category: derived
+    source_variable: ABSV/VORT
+    source_level: 850 mb
+    units: 10^-5 s^-1
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 700mb vort
+    category: derived
+    source_variable: ABSV/VORT
+    source_level: 700 mb
+    units: 10^-5 s^-1
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 500mb vort
+    category: derived
+    source_variable: ABSV/VORT
+    source_level: 500 mb
+    units: 10^-5 s^-1
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 850 hPA Geopotential Height
+    category: pressure_level
+    source_variable: HGT
+    source_level: 850 mb
+    units: dam
+    needs_pivotal_colorbar: 'no'
+    status: planned
+  - name: 500 hPA Geopotential Height
+    category: pressure_level
+    source_variable: HGT
+    source_level: 500 mb
+    units: dam
+    needs_pivotal_colorbar: 'no'
+    status: planned
+  - name: MSLP & PWAT
+    category: derived
+    source_variable: PRMSL + PWAT
+    source_level: composite
+    units: hPa + in
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: total accum precip
+    category: accumulation
+    source_variable: APCP
+    source_level: surface
+    units: in
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: total snowfall
+    category: accumulation
+    source_variable: ASNOW / WEASD*10
+    source_level: surface
+    units: in
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 500 hPA Geopotential Height Anomaly
+    category: anomaly
+    source_variable: HGT - HGT_clim
+    source_level: 500 mb
+    units: m
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+    blocked: Requires CMC/ERA5 climatology
+  - name: MSLP Anomaly
+    category: anomaly
+    source_variable: PRMSL - PRMSL_clim
+    source_level: mean sea level
+    units: hPa
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+    blocked: Requires CMC/ERA5 climatology
+  - name: MSLP Anomaly 5 day avg
+    category: anomaly
+    source_variable: PRMSL_5d - PRMSL_clim
+    source_level: mean sea level
+    units: hPa
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+    blocked: Requires CMC/ERA5 climatology
+  - name: PWAT Anomaly
+    category: anomaly
+    source_variable: PWAT - PWAT_clim
+    source_level: entire atmosphere
+    units: in
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+    blocked: Requires PWAT climatology
+  - name: 2m temp anom
+    category: anomaly
+    source_variable: TMP - TMP_clim
+    source_level: 2 m above ground
+    units: °F
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+    blocked: Requires CMC climatology
+  - name: 700mb temp anomaly
+    category: anomaly
+    source_variable: TMP - TMP_clim
+    source_level: 700 mb
+    units: °C
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+    blocked: Requires CMC climatology
+  - name: 850mb temp anomaly
+    category: anomaly
+    source_variable: TMP - TMP_clim
+    source_level: 850 mb
+    units: °C
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+    blocked: Requires CMC climatology

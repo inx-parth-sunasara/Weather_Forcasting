@@ -1,0 +1,12 @@
+"""Common constants and physical conversion factors."""
+
+KELVIN_TO_CELSIUS_OFFSET = 273.15
+FAHRENHEIT_SCALE = 9.0 / 5.0
+FAHRENHEIT_OFFSET = 32.0
+
+MS_TO_KNOTS = 1.943844
+MM_TO_INCHES = 1.0 / 25.4
+PASCAL_TO_HPA = 1.0 / 100.0
+
+DEFAULT_USER_AGENT = "SpartanWeatherPipeline/1.0"
+GRIB_MAGIC_BYTES = b"GRIB"

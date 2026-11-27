@@ -1,0 +1,29 @@
+app:
+  name: "weather-forecasting-pipeline"
+  version: "0.1.0"
+  env: "development"
+
+pipeline:
+  default_region: "CONUS"
+  max_concurrent_workers: 4
+  max_memory_mb: 6144
+  download_threads: 6
+  per_source_max_concurrent: 4
+  omp_threads_per_worker: 1
+  request_timeout_seconds: 90
+  retry_attempts: 3
+  backoff_factor: 2.0
+  user_agent: "SpartanWeatherPipeline/1.0"
+
+storage:
+  backend: "local" # options: "local", "s3"
+  local_base_path: "./data/output"
+  s3:
+    bucket_name: ""
+    prefix: "weather-output"
+    region: "us-east-1"
+
+logging:
+  level: "INFO"
+  format: "%(asctime)s [%(levelname)s] [%(name)s] %(message)s"
+  file: "./logs/pipeline.log"

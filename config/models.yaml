@@ -1,0 +1,157 @@
+retention:
+  raw_grib_keep_hours: 6
+  incomplete_run_keep_hours: 24
+  default:
+    single: 16
+    loop: 16
+    gif: 4
+  models:
+    gfs:
+      single: 16
+      loop: 16
+      gif: 4
+    hrrr:
+      single: 16
+      loop: 16
+      gif: 4
+
+outputs:
+  loop_formats: ["mp4"]  # Default: mp4 only; add "webm" if WebM loops are needed
+
+models:
+  gfs:
+    name: "GFS 0.25°"
+    provider: "NOAA"
+    coverage: "global"
+    resolution: "0.25deg"
+    default_region: "CONUS_mercator"
+    stale_hours: 12.0
+    latency_minutes: 180
+    active_layers:
+      - temperature_2m
+      - dewpoint_2m
+      - wind_10m_mslp
+      - rh_850mb
+      - rh_700mb
+      - rh_500mb
+      - rh_700_300_mean
+      - cloud_cover_total
+      - wind_200mb
+      - wind_300mb
+      - pwat
+      - precip_total
+      - precip_3h
+      - precip_6h
+      - precip_12h
+      - precip_24h
+      - precip_48h
+      - precip_120h
+      - heat_index
+    sources:
+      primary:
+        type: "aws_s3"
+        bucket: "noaa-gfs-bdp-pds"
+        base_url: "https://noaa-gfs-bdp-pds.s3.amazonaws.com"
+        anonymous: true
+      fallback:
+        type: "noaa_nomads"
+        base_url: "https://nomads.ncep.noaa.gov/pub/data/nccf/com/gfs/prod"
+    forecast_schedule:
+      step_hours: 3
+      max_forecast_hour: 384
+      demo_hours: [0, 3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 33, 36, 39, 42, 45, 48]
+      # Segmentation for GIF and video loop compilation (~24 frames per segment)
+      animation_segments:
+        - name: "f000-f069"
+          start_hour: 0
+          end_hour: 69
+          step: 3
+          target_frames: 24
+        - name: "f072-f141"
+          start_hour: 72
+          end_hour: 141
+          step: 3
+          target_frames: 24
+        - name: "f144-f213"
+          start_hour: 144
+          end_hour: 213
+          step: 3
+          target_frames: 24
+        - name: "f216-f285"
+          start_hour: 216
+          end_hour: 285
+          step: 3
+          target_frames: 24
+        - name: "f288-f336"
+          start_hour: 288
+          end_hour: 336
+          step: 3
+          target_frames: 17
+        - name: "f339-f384"
+          start_hour: 339
+          end_hour: 384
+          step: 3
+          target_frames: 16
+    cycles:
+      "00":
+        forecast_hours: [0, 3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 33, 36, 39, 42, 45, 48]
+      "06":
+        forecast_hours: [0, 3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 33, 36, 39, 42, 45, 48]
+      "12":
+        forecast_hours: [0, 3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 33, 36, 39, 42, 45, 48]
+      "18":
+        forecast_hours: [0, 3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 33, 36, 39, 42, 45, 48]
+    file_patterns:
+      grib: "gfs.{date}/{cycle}/atmos/gfs.t{cycle}z.pgrb2.0p25.f{hour:03d}"
+      index: "gfs.{date}/{cycle}/atmos/gfs.t{cycle}z.pgrb2.0p25.f{hour:03d}.idx"
+
+  hrrr:
+    name: "HRRR 3km"
+    provider: "NOAA"
+    coverage: "CONUS"
+    resolution: "3km"
+    default_region: "CONUS_hrrr"
+    stale_hours: 3.0
+    latency_minutes: 50
+    active_layers:
+      - temperature_2m
+      - dewpoint_2m
+      - wind_10m_mslp
+      - precip_1h
+      - pwat
+    sources:
+      primary:
+        type: "aws_s3"
+        bucket: "noaa-hrrr-bdp-pds"
+        base_url: "https://noaa-hrrr-bdp-pds.s3.amazonaws.com"
+        anonymous: true
+      fallback:
+        type: "noaa_nomads"
+        base_url: "https://nomads.ncep.noaa.gov/pub/data/nccf/com/hrrr/prod"
+    forecast_schedule:
+      step_hours: 1
+      max_forecast_hour: 18
+      major_cycle_max_hour: 48
+    cycles:
+      # Major cycles (00, 06, 12, 18) run to 48 hours; intermediate hourly cycles run to 18 hours
+      "00": { forecast_hours: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 24, 30, 36, 48] }
+      "06": { forecast_hours: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 24, 30, 36, 48] }
+      "12": { forecast_hours: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 24, 30, 36, 48] }
+      "18": { forecast_hours: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 24, 30, 36, 48] }
+      "default_hourly": { forecast_hours: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18] }
+    file_patterns:
+      grib: "hrrr.{date}/conus/hrrr.t{cycle}z.wrfsfcf{hour:02d}.grib2"
+      index: "hrrr.{date}/conus/hrrr.t{cycle}z.wrfsfcf{hour:02d}.grib2.idx"
+      products:
+        wrfsfc:
+          grib: "hrrr.{date}/conus/hrrr.t{cycle}z.wrfsfcf{hour:02d}.grib2"
+          index: "hrrr.{date}/conus/hrrr.t{cycle}z.wrfsfcf{hour:02d}.grib2.idx"
+        wrfprs:
+          grib: "hrrr.{date}/conus/hrrr.t{cycle}z.wrfprsf{hour:02d}.grib2"
+          index: "hrrr.{date}/conus/hrrr.t{cycle}z.wrfprsf{hour:02d}.grib2.idx"
+        wrfnat:
+          grib: "hrrr.{date}/conus/hrrr.t{cycle}z.wrfnatf{hour:02d}.grib2"
+          index: "hrrr.{date}/conus/hrrr.t{cycle}z.wrfnatf{hour:02d}.grib2.idx"
+        wrfsubh:
+          grib: "hrrr.{date}/conus/hrrr.t{cycle}z.wrfsubhf{hour:02d}.grib2"
+          index: "hrrr.{date}/conus/hrrr.t{cycle}z.wrfsubhf{hour:02d}.grib2.idx"

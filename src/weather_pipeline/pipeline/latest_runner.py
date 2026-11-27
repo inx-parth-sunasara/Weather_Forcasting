@@ -1,0 +1,1375 @@
+"""Config-driven latest-cycle pipeline runner, dry-run planner, and QC verifier."""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import shutil
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Dict, Any, List, Optional, Tuple
+
+import numpy as np
+import xarray as xr
+import yaml
+from PIL import Image
+
+from ..core.config import load_config, Settings
+from ..core.exceptions import SourceUnavailableError
+from ..core.logging import get_logger
+from ..ingestion.cycle_resolver import CycleResolver, STANDARD_CYCLES, HOURLY_CYCLES
+from ..ingestion.download_manager import DownloadManager
+from ..ingestion.index_parser import GribIndexParser
+from ..outputs.gif_generator import GifGenerator
+from ..processing.grib_reader import GribReader
+from ..processing.unit_converter import UnitConverter
+from ..sources.aws_s3 import AWSS3Source
+from ..sources.fallback import SourceManager
+from ..sources.noaa_nomads import NOAANOMADSSource
+from ..storage.local_storage import LocalStorageBackend
+from ..storage.retention import RetentionManager
+from ..visualization.contour_overlay import ContourOverlay
+from ..visualization.fast_renderer import FastTemperatureRenderer
+
+logger = get_logger(__name__)
+
+
+def load_pipeline_layers(config_dir: Path) -> Dict[str, Any]:
+    """Load `pipeline_layers` section from config/layers.yaml."""
+    raw = yaml.safe_load((Path(config_dir) / "layers.yaml").read_text(encoding="utf-8")) or {}
+    return raw.get("pipeline_layers", {})
+
+
+def expand_layer_hours(model: str, lcfg: Dict[str, Any]) -> List[int]:
+    """Expand forecast hour config (start/end/step or explicit values) into sorted integer list."""
+    hcfg = (lcfg.get("hours") or {}).get(model)
+    if not hcfg:
+        return []
+    if "values" in hcfg:
+        return sorted(int(h) for h in hcfg["values"])
+    start = int(hcfg.get("start", 0))
+    end = int(hcfg.get("end", 0))
+    step = int(hcfg.get("step", 1))
+    return list(range(start, end + 1, step))
+
+
+def apcp_total_ftime(h: int) -> str:
+    if h >= 24 and h % 24 == 0:
+        return f"0-{h // 24} day acc fcst"
+    return f"0-{h} hour acc fcst"
+
+
+def required_queries_for_layer_hour(
+    model: str,
+    layer_id: str,
+    lcfg: Dict[str, Any],
+    hour: int,
+) -> List[Dict[str, Any]]:
+    """Return GRIB queries required to compute `layer_id` at forecast `hour`."""
+    kind = lcfg["kind"]
+    qs: List[Dict[str, Any]] = []
+    if kind in ("temp_f", "percent"):
+        qs.append({"var": lcfg["var"], "level": lcfg["level"], "tag": lcfg["var"]})
+    elif kind == "wind_mslp":
+        mslp_v = lcfg["mslp_var"][model]
+        qs.extend([
+            {"var": lcfg["u_var"], "level": lcfg["level"], "tag": lcfg["u_var"]},
+            {"var": lcfg["v_var"], "level": lcfg["level"], "tag": lcfg["v_var"]},
+            {"var": mslp_v, "level": lcfg["mslp_level"], "tag": mslp_v},
+        ])
+    elif kind == "upper_wind":
+        lvl = lcfg["level"]
+        qs.extend([
+            {"var": "UGRD", "level": lvl, "tag": "UGRD"},
+            {"var": "VGRD", "level": lvl, "tag": "VGRD"},
+            {"var": "HGT", "level": lvl, "tag": "HGT"},
+        ])
+    elif kind == "rh_mean":
+        for lvl in lcfg["levels"]:
+            qs.append({"var": "RH", "level": lvl, "tag": "RH"})
+    elif kind == "pwat_mslp":
+        mslp_v = lcfg["mslp_var"][model]
+        qs.extend([
+            {"var": lcfg["var"], "level": lcfg["level"], "tag": lcfg["var"]},
+            {"var": mslp_v, "level": lcfg["mslp_level"], "tag": mslp_v},
+        ])
+    elif kind == "qpf_total" and hour > 0:
+        qs.append({"var": "APCP", "level": "surface", "ftime": apcp_total_ftime(hour), "tag": "APCP_TOTAL"})
+    elif kind == "qpf_step_1h" and hour >= 1:
+        qs.append({"var": "APCP", "level": "surface", "ftime": f"{hour - 1}-{hour} hour acc fcst", "tag": "APCP_1H"})
+    elif kind == "qpf_window":
+        win = int(lcfg["window_hours"])
+        if hour > 0:
+            qs.append({"var": "APCP", "level": "surface", "ftime": apcp_total_ftime(hour), "tag": "APCP_TOTAL"})
+        if hour > win:
+            qs.append({"__extra_hour": hour - win, "var": "APCP", "level": "surface",
+                       "ftime": apcp_total_ftime(hour - win), "tag": "APCP_TOTAL"})
+    elif kind == "heat_index":
+        qs.extend([
+            {"var": "TMP", "level": "2 m above ground", "tag": "TMP"},
+            {"var": "RH", "level": "2 m above ground", "tag": "RH"},
+        ])
+    return qs
+
+
+def get_model_layer_plan(settings: Settings, pipeline_layers: Dict[str, Any], model: str) -> Tuple[List[str], Dict[str, List[int]]]:
+    """Return active layer IDs and required hours map per layer from config."""
+    mcfg = settings.models[model]
+    active = list(mcfg.get("active_layers", []))
+    hours_by_layer = {lid: expand_layer_hours(model, pipeline_layers[lid]) for lid in active}
+    return active, hours_by_layer
+
+
+def verify_cycle_complete(
+    source_mgr: SourceManager,
+    idx_pattern: str,
+    date_str: str,
+    cycle_str: str,
+    required_hours: List[int],
+    sample_queries_by_hour: Dict[int, List[Dict[str, Any]]],
+) -> Tuple[bool, str]:
+    """Verify every required hour .idx exists and key hours contain required fields."""
+    if not required_hours:
+        return True, "ok"
+
+    # Quick boundary probe first (highest hour usually publishes last)
+    max_h = max(required_hours)
+    ok_max, _ = source_mgr.check_availability(idx_pattern.format(date=date_str, cycle=cycle_str, hour=max_h))
+    if not ok_max:
+        return False, f"missing boundary f{max_h:03d}"
+
+    # Verify all required hours exist in parallel
+    avail = CycleResolver.check_hours_availability(source_mgr, idx_pattern, date_str, cycle_str, required_hours, max_workers=16)
+    if avail["missing_count"] > 0:
+        return False, f"missing {avail['missing_count']} hours (first: f{avail['missing_hours'][0]:03d})"
+
+    # Verify fields exist in .idx on representative hours (first non-zero hour and max_h)
+    probe_hours = sorted({h for h in [required_hours[0], min(required_hours, key=lambda x: abs(x - 6)), max_h] if h in sample_queries_by_hour})
+    for h in probe_hours:
+        rel_idx = idx_pattern.format(date=date_str, cycle=cycle_str, hour=h)
+        payload, _ = source_mgr.fetch_with_fallback(rel_idx)
+        idx_text = payload.decode("utf-8", errors="replace")
+        recs = GribIndexParser.parse(idx_text)
+        for q in sample_queries_by_hour[h]:
+            if "__extra_hour" in q:
+                continue
+            try:
+                GribIndexParser.find_byte_range(recs, var=q["var"], level=q["level"], ftime=q.get("ftime"))
+            except Exception as e:
+                return False, f"missing field {q['var']}:{q['level']} at f{h:03d} ({e})"
+
+    return True, "ok"
+
+
+def resolve_latest_complete_cycle(
+    model: str,
+    model_cfg: Dict[str, Any],
+    source_mgr: SourceManager,
+    hours_by_layer: Dict[str, List[int]],
+    pipeline_layers: Dict[str, Any],
+    now_utc: Optional[datetime] = None,
+    lookback_days: int = 2,
+) -> Tuple[str, str]:
+    """Resolve the newest cycle that has ALL required hours and fields for `model`."""
+    ref_dt = (now_utc or datetime.now(timezone.utc)) - timedelta(minutes=int(model_cfg.get("latency_minutes", 0)))
+    cycle_list = HOURLY_CYCLES if model == "hrrr" else STANDARD_CYCLES
+    idx_pattern = model_cfg["file_patterns"]["index"]
+
+    all_hours = sorted({h for hrs in hours_by_layer.values() for h in hrs})
+    sample_q_by_h: Dict[int, List[Dict[str, Any]]] = {}
+    for lid, hrs in hours_by_layer.items():
+        lcfg = pipeline_layers[lid]
+        for h in hrs:
+            sample_q_by_h.setdefault(h, [])
+            for q in required_queries_for_layer_hour(model, lid, lcfg, h):
+                if "__extra_hour" not in q and q not in sample_q_by_h[h]:
+                    sample_q_by_h[h].append(q)
+
+    candidates: List[Tuple[str, str]] = []
+    for day_offset in range(lookback_days + 1):
+        d_str = (ref_dt - timedelta(days=day_offset)).strftime("%Y%m%d")
+        for cyc in cycle_list:
+            cyc_dt = datetime.strptime(f"{d_str}{cyc}", "%Y%m%d%H").replace(tzinfo=timezone.utc)
+            if cyc_dt <= ref_dt:
+                candidates.append((d_str, cyc))
+
+    for d_str, cyc in candidates:
+        ok, reason = verify_cycle_complete(source_mgr, idx_pattern, d_str, cyc, all_hours, sample_q_by_h)
+        if ok:
+            return d_str, cyc
+        logger.info("%s %s_%sz incomplete/skipped: %s", model, d_str, cyc, reason)
+
+    raise SourceUnavailableError(f"No complete cycle found for {model} in last {lookback_days} days")
+
+
+def read_old_latest_cycle(output_root: Path, model: str, layer_id: str, region: str) -> str:
+    ptr = output_root / model / layer_id / region / "single" / "latest.json"
+    if ptr.exists():
+        try:
+            return str(json.loads(ptr.read_text(encoding="utf-8")).get("run_id", "none"))
+        except Exception:
+            pass
+    sroot = output_root / model / layer_id / region / "single"
+    if sroot.exists():
+        dirs = sorted(d.name for d in sroot.iterdir() if d.is_dir())
+        if dirs:
+            return dirs[-1]
+    return "none"
+
+
+def is_cycle_already_passed(
+    output_root: Path,
+    model: str,
+    layer_id: str,
+    region: str,
+    run_id: str,
+    expected_frames: int,
+) -> bool:
+    """Return True if run_id already has all frames + passed manifest QC on disk."""
+    sdir = output_root / model / layer_id / region / "single" / run_id
+    mpath = sdir / "manifest.json"
+    if not mpath.exists():
+        return False
+    try:
+        mdata = json.loads(mpath.read_text(encoding="utf-8"))
+        summ = mdata.get("summary", mdata)
+        if summ.get("status") != "complete" and summ.get("frames_succeeded", 0) != expected_frames:
+            return False
+        if int(summ.get("frames_succeeded", 0)) != expected_frames or int(summ.get("frames_failed", 0)) > 0:
+            return False
+        if summ.get("qc_passed") is not True:
+            return False
+        pngs = list(sdir.glob("f*.png"))
+        if len(pngs) < expected_frames:
+            return False
+        segs = summ.get("segments", [])
+        if segs:
+            gdir = output_root / model / layer_id / region / "gif" / run_id
+            for s in segs:
+                if s.get("qc_passed") is not True:
+                    return False
+                gif_name = s.get("selected_file") or s.get("file") or f"{layer_id}_{s['segment']}.gif"
+                if not (gdir / gif_name).exists():
+                    return False
+        return True
+    except Exception:
+        return False
+
+
+def validate_single_frame(png_path: Path) -> bool:
+    """Defined QC for single-frame layers without GIF: file exists, readable RGB/P, non-trivial size & variance."""
+    if not png_path.exists() or png_path.stat().st_size < 50_000:
+        return False
+    im = Image.open(png_path).convert("RGB")
+    arr = np.asarray(im, dtype=np.float32)
+    return arr.shape[0] >= 600 and arr.shape[1] >= 900 and float(np.std(arr)) > 5.0
+
+
+def compute_nws_heat_index_f(temp_f: np.ndarray, rh_pct: np.ndarray) -> np.ndarray:
+    t = np.asarray(temp_f, dtype=np.float64)
+    rh = np.clip(np.asarray(rh_pct, dtype=np.float64), 0.0, 100.0)
+    hi_simple = 0.5 * (t + 61.0 + ((t - 68.0) * 1.2) + (rh * 0.094))
+    avg_hi = 0.5 * (hi_simple + t)
+    hi_full = (
+        -42.379 + 2.04901523 * t + 10.14333127 * rh - 0.22475541 * t * rh
+        - 0.00683783 * (t ** 2) - 0.05481717 * (rh ** 2) + 0.00122874 * (t ** 2) * rh
+        + 0.00085282 * t * (rh ** 2) - 0.00000199 * (t ** 2) * (rh ** 2)
+    )
+    low_rh = (rh < 13.0) & (t >= 80.0) & (t <= 112.0)
+    hi_full = np.where(low_rh, hi_full - ((13.0 - rh) / 4.0) * np.sqrt(np.maximum(0.0, (17.0 - np.abs(t - 95.0)) / 17.0)), hi_full)
+    high_rh = (rh > 85.0) & (t >= 80.0) & (t <= 87.0)
+    hi_full = np.where(high_rh, hi_full + ((rh - 85.0) / 10.0) * ((87.0 - t) / 5.0), hi_full)
+    hi_80 = np.where(avg_hi >= 80.0, hi_full, hi_simple)
+    return np.where(t >= 80.0, np.maximum(t, hi_80), t)
+
+
+def make_subtitle(meta: Dict[str, Any], hour: int, cycle: str) -> str:
+    init_dt = meta.get("analDate")
+    valid_date = meta.get("validityDate")
+    valid_time = meta.get("validityTime")
+    init_str = f"{init_dt:%Hz %b %d %Y}" if isinstance(init_dt, datetime) else f"{cycle}z"
+    if valid_date and valid_time is not None:
+        valid_dt = datetime.strptime(f"{int(valid_date)}{int(valid_time):04d}", "%Y%m%d%H%M")
+        valid_str = f"{valid_dt:%Hz %b %d %Y}"
+    else:
+        valid_str = init_str
+    return f"Init: {init_str}   valid: {valid_str}   Forecast Hour: [{hour}]"
+
+
+def _sample_xarray_points(grib_path: Path, is_lambert: bool) -> Tuple[np.ndarray, List[Tuple[int, int]], np.ndarray]:
+    """Read raw array from xarray/cfgrib independently and return (vals_2d, sample_indices)."""
+    ds = xr.open_dataset(grib_path, engine="cfgrib")
+    vname = list(ds.data_vars)[0]
+    da = ds[vname]
+    arr = np.asarray(da.values, dtype=np.float64)
+    H, W = arr.shape
+    if is_lambert:
+        pts = [(H // 4, W // 4), (H // 2, W // 2), (3 * H // 4, W // 3), (H // 3, 2 * W // 3)]
+        res = np.array([float(arr[i, j]) for i, j in pts], dtype=np.float64)
+    else:
+        lats = np.asarray(da.latitude.values, dtype=np.float64)
+        lons = np.asarray(da.longitude.values, dtype=np.float64)
+        pts_ll = [(40.0, -100.0), (35.0, -90.0), (45.0, -115.0), (30.0, -82.0)]
+        pts = []
+        vals = []
+        for tlat, tlon in pts_ll:
+            i = int(np.argmin(np.abs(lats - tlat)))
+            xlon = tlon % 360.0 if float(lons.min()) >= 0 else tlon
+            j = int(np.argmin(np.abs(lons - xlon)))
+            pts.append((i, j))
+            vals.append(float(arr[i, j]))
+        res = np.array(vals, dtype=np.float64)
+    ds.close()
+    return arr, pts, res
+
+
+def run_independent_value_qc(
+    model: str,
+    layer_id: str,
+    lcfg: Dict[str, Any],
+    hrs: List[int],
+    downloaded: Dict[int, Dict[Tuple[str, str, Optional[str]], Path]],
+    lat_b,
+    lon_b,
+    tol: float = 1e-3,
+) -> Dict[str, Any]:
+    """Verify rendered input values against independent xarray/cfgrib calculations across sample frames."""
+    kind = lcfg["kind"]
+    is_lambert = model == "hrrr"
+    nz_hrs = [h for h in hrs if h > 0] or hrs
+    if len(nz_hrs) >= 2:
+        check_hrs = [nz_hrs[min(1, len(nz_hrs) - 1)], nz_hrs[-1]]
+    else:
+        check_hrs = [nz_hrs[0]]
+
+    max_diff = 0.0
+    total_pts = 0
+
+    def _gr_at(grib_p: Path, xr_lats_lons_pts: List[Tuple[int, int]], xr_arr_shape: Tuple[int, int]) -> np.ndarray:
+        vals_gr, lats_gr, lons_gr, _ = GribReader.read_message(grib_p, 1, lat_bounds=lat_b, lon_bounds=lon_b)
+        if is_lambert:
+            return np.array([float(vals_gr[i, j]) for i, j in xr_lats_lons_pts], dtype=np.float64)
+        # Match lat/lon coordinates from global xarray points
+        return vals_gr, lats_gr, lons_gr
+
+    for h in check_hrs:
+        if kind == "temp_f":
+            p = downloaded[h][(lcfg["var"], lcfg["level"], None)]
+            xr_arr, pts, xr_raw = _sample_xarray_points(p, is_lambert)
+            vals_gr, lats_gr, lons_gr, _ = GribReader.read_message(p, 1, lat_bounds=lat_b, lon_bounds=lon_b)
+            gr_raw = np.array([float(vals_gr[i, j]) for i, j in pts], dtype=np.float64) if is_lambert else _sample_gr_subset(vals_gr, lats_gr, lons_gr)
+            xr_f = UnitConverter.kelvin_to_fahrenheit(xr_raw)
+            gr_f = UnitConverter.kelvin_to_fahrenheit(gr_raw)
+            d = float(np.max(np.abs(xr_f - gr_f)))
+        elif kind == "percent":
+            p = downloaded[h][(lcfg["var"], lcfg["level"], None)]
+            xr_arr, pts, xr_raw = _sample_xarray_points(p, is_lambert)
+            vals_gr, lats_gr, lons_gr, _ = GribReader.read_message(p, 1, lat_bounds=lat_b, lon_bounds=lon_b)
+            gr_raw = np.array([float(vals_gr[i, j]) for i, j in pts], dtype=np.float64) if is_lambert else _sample_gr_subset(vals_gr, lats_gr, lons_gr)
+            d = float(np.max(np.abs(np.clip(xr_raw, 0, 100) - np.clip(gr_raw, 0, 100))))
+        elif kind == "rh_mean":
+            xr_parts, gr_parts = [], []
+            for lv in lcfg["levels"]:
+                p = downloaded[h][("RH", lv, None)]
+                _, pts, xraw = _sample_xarray_points(p, is_lambert)
+                vals_gr, lats_gr, lons_gr, _ = GribReader.read_message(p, 1, lat_bounds=lat_b, lon_bounds=lon_b)
+                graw = np.array([float(vals_gr[i, j]) for i, j in pts], dtype=np.float64) if is_lambert else _sample_gr_subset(vals_gr, lats_gr, lons_gr)
+                xr_parts.append(xraw)
+                gr_parts.append(graw)
+            d = float(np.max(np.abs(np.clip(np.mean(xr_parts, axis=0), 0, 100) - np.clip(np.mean(gr_parts, axis=0), 0, 100))))
+        elif kind in ("wind_mslp", "upper_wind"):
+            lv = lcfg["level"]
+            pu = downloaded[h][("UGRD", lv, None)]
+            pv = downloaded[h][("VGRD", lv, None)]
+            _, pts, xu = _sample_xarray_points(pu, is_lambert)
+            _, _, xv = _sample_xarray_points(pv, is_lambert)
+            vu, lu, lo, _ = GribReader.read_message(pu, 1, lat_bounds=lat_b, lon_bounds=lon_b)
+            vv, _, _, _ = GribReader.read_message(pv, 1, lat_bounds=lat_b, lon_bounds=lon_b)
+            gu = np.array([float(vu[i, j]) for i, j in pts], dtype=np.float64) if is_lambert else _sample_gr_subset(vu, lu, lo)
+            gv = np.array([float(vv[i, j]) for i, j in pts], dtype=np.float64) if is_lambert else _sample_gr_subset(vv, lu, lo)
+            d = float(np.max(np.abs(np.hypot(xu, xv) * 1.94384 - np.hypot(gu, gv) * 1.94384)))
+        elif kind == "pwat_mslp":
+            p = downloaded[h][(lcfg["var"], lcfg["level"], None)]
+            _, pts, xraw = _sample_xarray_points(p, is_lambert)
+            vals_gr, lats_gr, lons_gr, _ = GribReader.read_message(p, 1, lat_bounds=lat_b, lon_bounds=lon_b)
+            graw = np.array([float(vals_gr[i, j]) for i, j in pts], dtype=np.float64) if is_lambert else _sample_gr_subset(vals_gr, lats_gr, lons_gr)
+            d = float(np.max(np.abs(xraw / 25.4 - graw / 25.4)))
+        elif kind == "qpf_total":
+            p = downloaded[h][("APCP", "surface", apcp_total_ftime(h))]
+            _, pts, xraw = _sample_xarray_points(p, is_lambert)
+            vals_gr, lats_gr, lons_gr, _ = GribReader.read_message(p, 1, lat_bounds=lat_b, lon_bounds=lon_b)
+            graw = np.array([float(vals_gr[i, j]) for i, j in pts], dtype=np.float64) if is_lambert else _sample_gr_subset(vals_gr, lats_gr, lons_gr)
+            d = float(np.max(np.abs(np.clip(xraw / 25.4, 0, None) - np.clip(graw / 25.4, 0, None))))
+        elif kind == "qpf_step_1h":
+            p = downloaded[h][("APCP", "surface", f"{h - 1}-{h} hour acc fcst")]
+            _, pts, xraw = _sample_xarray_points(p, is_lambert)
+            vals_gr, lats_gr, lons_gr, _ = GribReader.read_message(p, 1, lat_bounds=lat_b, lon_bounds=lon_b)
+            graw = np.array([float(vals_gr[i, j]) for i, j in pts], dtype=np.float64) if is_lambert else _sample_gr_subset(vals_gr, lats_gr, lons_gr)
+            d = float(np.max(np.abs(np.clip(xraw / 25.4, 0, None) - np.clip(graw / 25.4, 0, None))))
+        elif kind == "qpf_window":
+            win = int(lcfg["window_hours"])
+            pc = downloaded[h][("APCP", "surface", apcp_total_ftime(h))]
+            _, pts, xcur = _sample_xarray_points(pc, is_lambert)
+            vc, lc, loc, _ = GribReader.read_message(pc, 1, lat_bounds=lat_b, lon_bounds=lon_b)
+            gcur = np.array([float(vc[i, j]) for i, j in pts], dtype=np.float64) if is_lambert else _sample_gr_subset(vc, lc, loc)
+            if h <= win:
+                xwin = np.clip(xcur / 25.4, 0, None)
+                gwin = np.clip(gcur / 25.4, 0, None)
+            else:
+                pp = downloaded[h - win][("APCP", "surface", apcp_total_ftime(h - win))]
+                _, _, xprev = _sample_xarray_points(pp, is_lambert)
+                vp, _, _, _ = GribReader.read_message(pp, 1, lat_bounds=lat_b, lon_bounds=lon_b)
+                gprev = np.array([float(vp[i, j]) for i, j in pts], dtype=np.float64) if is_lambert else _sample_gr_subset(vp, lc, loc)
+                xwin = np.clip((xcur - xprev) / 25.4, 0, None)
+                gwin = np.clip((gcur - gprev) / 25.4, 0, None)
+            d = float(np.max(np.abs(xwin - gwin)))
+        elif kind == "heat_index":
+            pt = downloaded[h][("TMP", "2 m above ground", None)]
+            pr = downloaded[h][("RH", "2 m above ground", None)]
+            _, pts, xtk = _sample_xarray_points(pt, is_lambert)
+            _, _, xrh = _sample_xarray_points(pr, is_lambert)
+            vt, lt, lot, _ = GribReader.read_message(pt, 1, lat_bounds=lat_b, lon_bounds=lon_b)
+            vr, _, _, _ = GribReader.read_message(pr, 1, lat_bounds=lat_b, lon_bounds=lon_b)
+            gtk = np.array([float(vt[i, j]) for i, j in pts], dtype=np.float64) if is_lambert else _sample_gr_subset(vt, lt, lot)
+            grh = np.array([float(vr[i, j]) for i, j in pts], dtype=np.float64) if is_lambert else _sample_gr_subset(vr, lt, lot)
+            xhi = compute_nws_heat_index_f(UnitConverter.kelvin_to_fahrenheit(xtk), xrh)
+            ghi = compute_nws_heat_index_f(UnitConverter.kelvin_to_fahrenheit(gtk), grh)
+            d = float(np.max(np.abs(xhi - ghi)))
+        else:
+            d = 0.0
+        max_diff = max(max_diff, d)
+        total_pts += 4
+
+    return {
+        "status": "PASS" if max_diff <= tol else "FAIL",
+        "frames_checked": len(check_hrs),
+        "points_compared": total_pts,
+        "max_diff": round(max_diff, 6),
+        "tolerance": tol,
+    }
+
+
+def _sample_gr_subset(vals_gr: np.ndarray, lats_gr: np.ndarray, lons_gr: np.ndarray) -> np.ndarray:
+    lat_1d = lats_gr[:, 0] if lats_gr.ndim == 2 else lats_gr
+    lon_1d = lons_gr[0, :] if lons_gr.ndim == 2 else lons_gr
+    pts_ll = [(40.0, -100.0), (35.0, -90.0), (45.0, -115.0), (30.0, -82.0)]
+    out = []
+    for tlat, tlon in pts_ll:
+        i = int(np.argmin(np.abs(lat_1d - tlat)))
+        xlon = tlon % 360.0 if float(lon_1d.min()) >= 0 else tlon
+        j = int(np.argmin(np.abs(lon_1d - xlon)))
+        out.append(float(vals_gr[i, j]))
+    return np.array(out, dtype=np.float64)
+
+
+def check_xarray_diff(grib_path: Path, lat_b=None, lon_b=None) -> float:
+    vals_gr, lats_gr, lons_gr, meta = GribReader.read_message(grib_path, 1, lat_bounds=lat_b, lon_bounds=lon_b)
+    ds = xr.open_dataset(grib_path, engine="cfgrib")
+    vname = list(ds.data_vars)[0]
+    da = ds[vname]
+    if meta.get("grid_proj", {}).get("gridType") == "lambert":
+        arr = da.values
+        H, W = vals_gr.shape
+        pts = [(H // 4, W // 4), (H // 2, W // 2), (3 * H // 4, W // 3), (H // 3, 2 * W // 3)]
+        diff = max(abs(float(vals_gr[i, j]) - float(arr[i, j])) for i, j in pts)
+    else:
+        lat_1d = lats_gr[:, 0] if lats_gr.ndim == 2 else lats_gr
+        lon_1d = lons_gr[0, :] if lons_gr.ndim == 2 else lons_gr
+        pts = [(40.0, -100.0), (35.0, -90.0), (45.0, -115.0), (30.0, -82.0)]
+        diff = 0.0
+        for tlat, tlon in pts:
+            i = int(np.argmin(np.abs(lat_1d - tlat)))
+            j = int(np.argmin(np.abs(lon_1d - tlon)))
+            xr_lon = tlon % 360.0 if float(da.longitude.min()) >= 0 else tlon
+            v_xr = float(da.sel(latitude=lat_1d[i], longitude=xr_lon, method="nearest").values)
+            diff = max(diff, abs(float(vals_gr[i, j]) - v_xr))
+    ds.close()
+    return float(diff)
+
+
+def update_pointers_if_valid(
+    output_root: Path,
+    model: str,
+    layer_id: str,
+    region: str,
+    run_id: str,
+    frame_names: List[str],
+    gif_names: List[str],
+    manifest: Dict[str, Any],
+    qc_passed: bool,
+) -> bool:
+    """Save manifest.json, update runs.json, and atomically advance latest.json only if qc_passed and run_id >= old."""
+    single_type_dir = output_root / model / layer_id / region / "single"
+    sdir = single_type_dir / run_id
+    sdir.mkdir(parents=True, exist_ok=True)
+    mpath = sdir / "manifest.json"
+    tmp_m = sdir / ".manifest.json.tmp"
+    tmp_m.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    os.replace(tmp_m, mpath)
+
+    old_cycle = read_old_latest_cycle(output_root, model, layer_id, region)
+    should_advance = qc_passed and (old_cycle == "none" or run_id >= old_cycle)
+
+    if should_advance:
+        LocalStorageBackend.write_latest_pointer(
+            pointer_path=single_type_dir / "latest.json",
+            model=model,
+            layer=layer_id,
+            region=region,
+            output_type="single",
+            run_id=run_id,
+            available_frames=frame_names,
+            status="complete",
+        )
+        if gif_names:
+            gif_type_dir = output_root / model / layer_id / region / "gif"
+            LocalStorageBackend.write_latest_pointer(
+                pointer_path=gif_type_dir / "latest.json",
+                model=model,
+                layer=layer_id,
+                region=region,
+                output_type="gif",
+                run_id=run_id,
+                available_frames=gif_names,
+                status="complete",
+            )
+
+    LocalStorageBackend.write_runs_index(
+        type_dir=single_type_dir,
+        model=model,
+        layer=layer_id,
+        region=region,
+        output_type="single",
+        expected_frames=len(frame_names),
+    )
+    if gif_names:
+        LocalStorageBackend.write_runs_index(
+            type_dir=output_root / model / layer_id / region / "gif",
+            model=model,
+            layer=layer_id,
+            region=region,
+            output_type="gif",
+            expected_frames=len(gif_names),
+        )
+    return should_advance
+
+
+def _worker_init(omp_threads: int = 1, project_root_str: str = "") -> None:
+    """Restrict hidden BLAS/OpenMP/GDAL thread pools inside each spawned worker process."""
+    t = str(max(1, int(omp_threads)))
+    for var in (
+        "OMP_NUM_THREADS",
+        "OPENBLAS_NUM_THREADS",
+        "MKL_NUM_THREADS",
+        "VECLIB_MAXIMUM_THREADS",
+        "NUMEXPR_NUM_THREADS",
+        "GDAL_NUM_THREADS",
+    ):
+        os.environ[var] = t
+    os.environ["OMP_DYNAMIC"] = "FALSE"
+    if project_root_str:
+        os.environ.setdefault("MPLCONFIGDIR", str(Path(project_root_str) / ".mplconfig"))
+        os.environ.setdefault("XDG_CACHE_HOME", str(Path(project_root_str) / ".cache"))
+        os.environ.setdefault("XDG_DATA_HOME", str(Path(project_root_str) / ".local-share"))
+        os.environ.setdefault("CARTOPY_DATA_DIR", str(Path(project_root_str) / ".local-share" / "cartopy"))
+    import matplotlib
+    matplotlib.use("Agg")
+
+
+class _InlineExecutor:
+    """Single-process synchronous executor shim used only by mocked unit tests."""
+
+    def __init__(self, *a, **kw) -> None:
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a) -> bool:
+        return False
+
+    def submit(self, fn, *args, **kwargs):
+        from concurrent.futures import Future
+        fut: Future = Future()
+        try:
+            fut.set_result(fn(*args, **kwargs))
+        except Exception as exc:
+            fut.set_exception(exc)
+        return fut
+
+
+def _required_hours_for_frame(model: str, lcfg: Dict[str, Any], h: int) -> List[int]:
+    kind = lcfg["kind"]
+    if kind == "qpf_total" and h == 0:
+        return [0]
+    if kind == "qpf_window":
+        win = int(lcfg["window_hours"])
+        return [h, h - win] if h > win else [h]
+    return [h]
+
+
+def _required_hours_for_value_qc(model: str, lcfg: Dict[str, Any], hrs: List[int]) -> Tuple[List[int], List[int]]:
+    nz_hrs = [h for h in hrs if h > 0] or hrs
+    check_hrs = [nz_hrs[min(1, len(nz_hrs) - 1)], nz_hrs[-1]] if len(nz_hrs) >= 2 else [nz_hrs[0]]
+    req: set[int] = set()
+    for ch in check_hrs:
+        req.update(_required_hours_for_frame(model, lcfg, ch))
+    return check_hrs, sorted(req)
+
+
+def _render_frame_task(job: Dict[str, Any]) -> Dict[str, Any]:
+    """Worker task: decode GRIB fields for one frame, render PNG, and return timing + PID."""
+    t0 = time.perf_counter()
+    model = job["model"]
+    lid = job["layer"]
+    h = int(job["hour"])
+    lcfg = job["lcfg"]
+    reg_cfg = job["reg_cfg"]
+    lat_b = job["lat_b"]
+    lon_b = job["lon_b"]
+    hour_paths = job["hour_paths"]  # {req_h: {(var, level, ftime): Path}}
+    kind = lcfg["kind"]
+    vec_im = None
+
+    if kind == "temp_f":
+        raw, lats, lons, meta = GribReader.read_message(hour_paths[h][(lcfg["var"], lcfg["level"], None)], 1, lat_b, lon_b)
+        vals = UnitConverter.kelvin_to_fahrenheit(raw)
+    elif kind == "percent":
+        raw, lats, lons, meta = GribReader.read_message(hour_paths[h][(lcfg["var"], lcfg["level"], None)], 1, lat_b, lon_b)
+        vals = np.clip(raw, 0.0, 100.0)
+    elif kind == "rh_mean":
+        arrs = []
+        lats = lons = meta = None
+        for lv in lcfg["levels"]:
+            a, la, lo, me = GribReader.read_message(hour_paths[h][("RH", lv, None)], 1, lat_b, lon_b)
+            arrs.append(a)
+            if lats is None:
+                lats, lons, meta = la, lo, me
+        vals = np.clip(np.mean(arrs, axis=0), 0.0, 100.0)
+    elif kind == "wind_mslp":
+        mslp_v = lcfg["mslp_var"][model]
+        u, lats, lons, meta = GribReader.read_message(hour_paths[h][(lcfg["u_var"], lcfg["level"], None)], 1, lat_b, lon_b)
+        v, _, _, _ = GribReader.read_message(hour_paths[h][(lcfg["v_var"], lcfg["level"], None)], 1, lat_b, lon_b)
+        mslp, _, _, _ = GribReader.read_message(hour_paths[h][(mslp_v, lcfg["mslp_level"], None)], 1, lat_b, lon_b)
+        vals = np.sqrt(u ** 2 + v ** 2) * 1.94384
+        vec_im = ContourOverlay.render_overlay_rgba(
+            reg_cfg, lons=lons, lats=lats, mslp_values=mslp, u_wind=u, v_wind=v,
+            draw_hl=bool(lcfg.get("draw_hl", True)), barb_step=int(lcfg["barb_step"][model]),
+            smooth_sigma=float(lcfg["smooth_sigma"][model]), grid_proj=meta.get("grid_proj"),
+        )
+    elif kind == "upper_wind":
+        lv = lcfg["level"]
+        u, lats, lons, meta = GribReader.read_message(hour_paths[h][("UGRD", lv, None)], 1, lat_b, lon_b)
+        v, _, _, _ = GribReader.read_message(hour_paths[h][("VGRD", lv, None)], 1, lat_b, lon_b)
+        hgt, _, _, _ = GribReader.read_message(hour_paths[h][("HGT", lv, None)], 1, lat_b, lon_b)
+        vals = np.sqrt(u ** 2 + v ** 2) * 1.94384
+        vec_im = ContourOverlay.render_overlay_rgba(
+            reg_cfg, lons=lons, lats=lats, height_values=hgt,
+            height_interval=float(lcfg.get("height_interval", 12.0)),
+            u_wind=u, v_wind=v, barb_step=int(lcfg.get("barb_step", 12)),
+            grid_proj=meta.get("grid_proj"),
+        )
+    elif kind == "pwat_mslp":
+        mslp_v = lcfg["mslp_var"][model]
+        pw, lats, lons, meta = GribReader.read_message(hour_paths[h][(lcfg["var"], lcfg["level"], None)], 1, lat_b, lon_b)
+        mslp, _, _, _ = GribReader.read_message(hour_paths[h][(mslp_v, lcfg["mslp_level"], None)], 1, lat_b, lon_b)
+        vals = pw / 25.4
+        vec_im = ContourOverlay.render_overlay_rgba(
+            reg_cfg, lons=lons, lats=lats, mslp_values=mslp,
+            smooth_sigma=float(lcfg["smooth_sigma"][model]), grid_proj=meta.get("grid_proj"),
+        )
+    elif kind == "qpf_total":
+        if h == 0:
+            ref_p = next(iter(hour_paths[0].values()))
+            u0, lats, lons, meta = GribReader.read_message(ref_p, 1, lat_b, lon_b)
+            vals = np.zeros_like(u0)
+        else:
+            ap, lats, lons, meta = GribReader.read_message(hour_paths[h][("APCP", "surface", apcp_total_ftime(h))], 1, lat_b, lon_b)
+            vals = np.clip(ap / 25.4, 0.0, None)
+    elif kind == "qpf_step_1h":
+        ap, lats, lons, meta = GribReader.read_message(hour_paths[h][("APCP", "surface", f"{h - 1}-{h} hour acc fcst")], 1, lat_b, lon_b)
+        vals = np.clip(ap / 25.4, 0.0, None)
+    elif kind == "qpf_window":
+        win = int(lcfg["window_hours"])
+        cur, lats, lons, meta = GribReader.read_message(hour_paths[h][("APCP", "surface", apcp_total_ftime(h))], 1, lat_b, lon_b)
+        if h <= win:
+            vals = np.clip(cur / 25.4, 0.0, None)
+        else:
+            prev, _, _, _ = GribReader.read_message(hour_paths[h - win][("APCP", "surface", apcp_total_ftime(h - win))], 1, lat_b, lon_b)
+            vals = np.clip((cur - prev) / 25.4, 0.0, None)
+    elif kind == "heat_index":
+        tk, lats, lons, meta = GribReader.read_message(hour_paths[h][("TMP", "2 m above ground", None)], 1, lat_b, lon_b)
+        rh, _, _, _ = GribReader.read_message(hour_paths[h][("RH", "2 m above ground", None)], 1, lat_b, lon_b)
+        vals = compute_nws_heat_index_f(UnitConverter.kelvin_to_fahrenheit(tk), rh)
+    else:
+        raise ValueError(f"Unsupported layer kind: {kind}")
+
+    dest_png = Path(job["dest_png"])
+    FastTemperatureRenderer.render_frame(
+        vals_f=vals, lats=lats, lons=lons,
+        subtitle=make_subtitle(meta, h, job["cycle_str"]), dest_path=dest_png,
+        region_cfg=reg_cfg, colortables_cfg=job["colortables"], branding_cfg=job["branding"],
+        model_id=model, model_display=job["model_display"], colortable_key=lcfg["colortable"],
+        title_text=lcfg["title"].format(model_display=job["model_display"]),
+        cbar_ticks=lcfg["cbar_ticks"], cbar_label=lcfg["cbar_label"],
+        under_white=bool(lcfg.get("under_white", False)), vector_overlay_im=vec_im,
+        show_station_numbers=bool(lcfg.get("show_station_numbers", False)),
+        allow_uniform=(bool(lcfg.get("allow_uniform_f000", False)) and h == 0),
+        grid_proj=meta.get("grid_proj"),
+    )
+    return {
+        "model": model,
+        "layer": lid,
+        "hour": h,
+        "dest_png": str(dest_png),
+        "elapsed_s": time.perf_counter() - t0,
+        "pid": os.getpid(),
+    }
+
+
+def _value_qc_task(job: Dict[str, Any]) -> Dict[str, Any]:
+    """Worker task: run independent xarray/cfgrib Value QC for one layer."""
+    t0 = time.perf_counter()
+    val_qc = run_independent_value_qc(
+        job["model"], job["layer"], job["lcfg"], job["hrs"], job["downloaded"], job["lat_b"], job["lon_b"]
+    )
+    return {
+        "model": job["model"],
+        "layer": job["layer"],
+        "value_qc": val_qc,
+        "elapsed_s": time.perf_counter() - t0,
+        "pid": os.getpid(),
+    }
+
+
+def _gif_segment_task(job: Dict[str, Any]) -> Dict[str, Any]:
+    """Worker task: compile one GIF segment (with >8 MiB 1200w fallback) and validate selected_file."""
+    t0 = time.perf_counter()
+    lid = job["layer"]
+    seg_label = job["segment"]
+    seg_frames = [Path(p) for p in job["seg_frames"]]
+    gdir = Path(job["gdir"])
+    ck = job["colortable_key"]
+    colortables = job["colortables"]
+
+    gname_1400 = f"{lid}_{seg_label}.gif"
+    gp_1400 = gdir / gname_1400
+    res14 = GifGenerator.create_gif(
+        seg_frames, gp_1400, colortables_cfg=colortables, colortable_key=ck, target_width=1400, return_resized=True
+    )
+    resized_1400 = res14[1] if isinstance(res14, tuple) else None
+    bytes_1400 = gp_1400.stat().st_size
+    mb_1400 = bytes_1400 / (1024.0 * 1024.0)
+
+    selected_path = gp_1400
+    selected_width = 1400
+    mean_thresh = 4.0
+    pre_resized = resized_1400
+    if mb_1400 > 8.0:
+        resized_1400 = None  # Free 1400px frames immediately before building 1200px fallback
+        gname_1200 = f"{lid}_{seg_label}_1200w.gif"
+        gp_1200 = gdir / gname_1200
+        res12 = GifGenerator.create_gif(
+            seg_frames, gp_1200, colortables_cfg=colortables, colortable_key=ck, target_width=1200, return_resized=True
+        )
+        pre_resized = res12[1] if isinstance(res12, tuple) else None
+        selected_path = gp_1200
+        selected_width = 1200
+        mean_thresh = 4.5
+
+    sel_bytes = selected_path.stat().st_size
+    sel_mb = sel_bytes / (1024.0 * 1024.0)
+    qc_ok = True
+    try:
+        GifGenerator.validate_gif(
+            selected_path,
+            seg_frames,
+            pass_mean_threshold=mean_thresh,
+            pass_cb_threshold=6.0,
+            pre_resized_images=pre_resized,
+        )
+    except Exception:
+        qc_ok = False
+
+    return {
+        "model": job["model"],
+        "layer": lid,
+        "seg_idx": job["seg_idx"],
+        "selected_name": selected_path.name,
+        "seg_meta": {
+            "segment": seg_label,
+            "file": gname_1400,
+            "selected_file": selected_path.name,
+            "width": selected_width,
+            "bytes": sel_bytes,
+            "gif_mb": round(sel_mb, 2),
+            "gif_1400_mb": round(mb_1400, 2),
+            "mb_unit": "MiB (1024^2)",
+            "over_limit": sel_mb > 8.0,
+            "frames": len(seg_frames),
+            "qc_passed": qc_ok,
+        },
+        "qc_ok": qc_ok,
+        "elapsed_s": time.perf_counter() - t0,
+        "pid": os.getpid(),
+    }
+
+
+def _prebuild_static_overlays(layer_specs: List[Dict[str, Any]], settings: Settings) -> float:
+    """Pre-build every unique static map/colorbar overlay once in the coordinator before workers start."""
+    t0 = time.perf_counter()
+    seen = set()
+    for spec in layer_specs:
+        lcfg = spec["lcfg"]
+        ticks = tuple(lcfg["cbar_ticks"])
+        title = lcfg["title"].format(model_display=spec["model_display"])
+        under_white = bool(lcfg.get("under_white", False))
+        ck = lcfg["colortable"]
+        dedup_key = (spec["model"], spec["region"], ck, title, ticks, under_white)
+        if dedup_key in seen:
+            continue
+        seen.add(dedup_key)
+        FastTemperatureRenderer.get_or_build_static_assets(
+            model_id=spec["model"],
+            model_display=spec["model_display"],
+            region_cfg=spec["reg_cfg"],
+            colortables_cfg=settings.colortables,
+            branding_cfg=settings.branding,
+            colortable_key=ck,
+            title_text=title,
+            cbar_ticks=list(ticks),
+            cbar_label=lcfg["cbar_label"],
+            under_white=under_white,
+        )
+    return time.perf_counter() - t0
+
+
+def _sample_pids_rss_mib(pids: List[int]) -> float:
+    """Measure live total RSS in MiB across main + active worker PIDs via ps."""
+    if not pids:
+        return 0.0
+    try:
+        import subprocess
+        out = subprocess.check_output(["ps", "-o", "rss=", "-p", ",".join(str(p) for p in pids)], text=True)
+        kb = sum(int(tok) for tok in out.split() if tok.strip().isdigit())
+        return kb / 1024.0
+    except Exception:
+        return 0.0
+
+
+def run_latest(
+    project_root: Path,
+    models: List[str],
+    dry_run: bool = False,
+    now_utc: Optional[datetime] = None,
+    workers: Optional[int] = None,
+    output_root: Optional[Path] = None,
+    in_process: bool = False,
+) -> Dict[str, Any]:
+    """Execute dry-run plan or real latest-cycle parallel pipeline across all models and layers."""
+    import resource
+    from concurrent.futures import ProcessPoolExecutor, FIRST_COMPLETED, wait
+
+    t_wall0 = time.perf_counter()
+    ot0 = os.times()
+
+    lock_path = project_root / "data" / "cache" / ".run_latest.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_fh = lock_path.open("w")
+    try:
+        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError as e:
+        raise RuntimeError(f"Another run_latest.py instance is already running ({lock_path})") from e
+
+    try:
+        settings = load_config(project_root / "config")
+        pipeline_layers = load_pipeline_layers(project_root / "config")
+        eff_output_root = Path(output_root) if output_root is not None else (project_root / "data" / "output")
+        raw_dir = project_root / "data" / "raw"
+
+        pcfg = settings.app.get("pipeline", {})
+        eff_workers = int(workers if workers is not None else pcfg.get("max_concurrent_workers", 4))
+        eff_workers = max(1, eff_workers)
+        max_memory_mb = int(pcfg.get("max_memory_mb", 6144))
+        dl_threads = max(1, int(pcfg.get("download_threads", 6)))
+        per_source_max = max(1, int(pcfg.get("per_source_max_concurrent", 4)))
+        omp_threads = max(1, int(pcfg.get("omp_threads_per_worker", 1)))
+        retry_attempts = int(pcfg.get("retry_attempts", 3))
+        backoff_factor = float(pcfg.get("backoff_factor", 2.0))
+        req_timeout = int(pcfg.get("request_timeout_seconds", 90))
+
+        disk = shutil.disk_usage(project_root)
+        free_gb = disk.free / (1024 ** 3)
+        retention_cfg = (yaml.safe_load((project_root / "config" / "models.yaml").read_text(encoding="utf-8")) or {}).get("retention", {})
+        ret_preview = RetentionManager.cleanup_outputs(eff_output_root, retention_cfg, dry_run=True)
+
+        results: List[Dict[str, Any]] = []
+        est_mb_total = 0.0
+
+        model_contexts: Dict[str, Dict[str, Any]] = {}
+        layer_states: Dict[Tuple[str, str], Dict[str, Any]] = {}
+        layer_specs_for_overlays: List[Dict[str, Any]] = []
+
+        # 1. Resolve complete cycles and plan active layers per model
+        for model in models:
+            try:
+                mcfg = settings.models[model]
+                region = mcfg.get("default_region", settings.branding.get("default_region", "CONUS_mercator"))
+                reg_cfg = settings.regions[region]
+                model_display = mcfg.get("name", model.upper())
+                active_layers, hours_by_layer = get_model_layer_plan(settings, pipeline_layers, model)
+
+                src_primary = AWSS3Source(bucket_name=mcfg["sources"]["primary"]["bucket"], timeout=req_timeout)
+                src_fallback = NOAANOMADSSource(base_url=mcfg["sources"]["fallback"]["base_url"], timeout=req_timeout)
+                source_mgr = SourceManager(
+                    primary=src_primary,
+                    fallback=src_fallback,
+                    max_retries=retry_attempts,
+                    backoff_factor=backoff_factor,
+                    per_source_max_concurrent=per_source_max,
+                )
+
+                date_str, cycle_str = resolve_latest_complete_cycle(
+                    model=model, model_cfg=mcfg, source_mgr=source_mgr,
+                    hours_by_layer=hours_by_layer, pipeline_layers=pipeline_layers, now_utc=now_utc,
+                )
+                run_id = f"{date_str}_{cycle_str}z"
+
+                pending_layers: List[str] = []
+                for lid in active_layers:
+                    hrs = hours_by_layer[lid]
+                    old_cyc = read_old_latest_cycle(eff_output_root, model, lid, region)
+                    if is_cycle_already_passed(eff_output_root, model, lid, region, run_id, len(hrs)):
+                        if old_cyc == "none" or run_id > old_cyc:
+                            if not dry_run:
+                                sdir = eff_output_root / model / lid / region / "single" / run_id
+                                mdata = json.loads((sdir / "manifest.json").read_text())
+                                gnames = [s.get("selected_file") or s.get("file", f"{lid}_{s['segment']}.gif") for s in mdata.get("summary", {}).get("segments", [])]
+                                update_pointers_if_valid(eff_output_root, model, lid, region, run_id, [f"f{h:03d}.png" for h in hrs], gnames, mdata, True)
+                        results.append({
+                            "model": model, "layer": lid, "old_cycle": old_cyc, "new_cycle": run_id,
+                            "status": "SKIPPED (already passed)", "reason": "", "dl_s": 0.0, "ren_s": 0.0, "gif_s": 0.0,
+                        })
+                    else:
+                        pending_layers.append(lid)
+                        est_mb_total += len(hrs) * (1.6 if model == "hrrr" else 0.7)
+
+                if dry_run:
+                    for lid in pending_layers:
+                        hrs = hours_by_layer[lid]
+                        old_cyc = read_old_latest_cycle(eff_output_root, model, lid, region)
+                        results.append({
+                            "model": model, "layer": lid, "old_cycle": old_cyc, "new_cycle": run_id,
+                            "status": f"WOULD_BUILD ({len(hrs)}f)", "reason": "", "dl_s": 0.0, "ren_s": 0.0, "gif_s": 0.0,
+                        })
+                    continue
+
+                if not pending_layers:
+                    continue
+
+                bounds = reg_cfg["bounds"]
+                pad = 25.0
+                lat_b = (max(-90.0, bounds["lat_min"] - pad), min(90.0, bounds["lat_max"] + pad)) if model == "gfs" else None
+                lon_b = (bounds["lon_min"] - pad, bounds["lon_max"] + pad) if model == "gfs" else None
+                dm = DownloadManager(source_manager=source_mgr, raw_cache_dir=raw_dir)
+
+                # Gather unique GRIB queries per hour across all pending layers of this model
+                q_by_h: Dict[int, Dict[Tuple[str, Optional[str], Optional[str]], Dict[str, Any]]] = {}
+                hour_dependents: Dict[int, set[Tuple[str, str]]] = {}
+
+                for lid in pending_layers:
+                    lcfg = pipeline_layers[lid]
+                    hrs = hours_by_layer[lid]
+                    old_cyc = read_old_latest_cycle(eff_output_root, model, lid, region)
+                    sdir = eff_output_root / model / lid / region / "single" / run_id
+                    gdir = eff_output_root / model / lid / region / "gif" / run_id
+                    sdir.mkdir(parents=True, exist_ok=True)
+                    gdir.mkdir(parents=True, exist_ok=True)
+
+                    frame_deps: Dict[int, List[int]] = {}
+                    for h in hrs:
+                        deps = _required_hours_for_frame(model, lcfg, h)
+                        frame_deps[h] = deps
+                        for dh in deps:
+                            hour_dependents.setdefault(dh, set()).add((model, lid))
+                        for q in required_queries_for_layer_hour(model, lid, lcfg, h):
+                            target_h = int(q.pop("__extra_hour", h))
+                            key = (q["var"], q["level"], q.get("ftime"))
+                            q_by_h.setdefault(target_h, {})[key] = q
+
+                    check_hrs, vqc_deps = _required_hours_for_value_qc(model, lcfg, hrs)
+                    for dh in vqc_deps:
+                        hour_dependents.setdefault(dh, set()).add((model, lid))
+
+                    # Define expected GIF segments upfront so each segment queues as soon as its frames finish
+                    seg_specs: List[Tuple[str, List[int]]] = []
+                    if len(hrs) > 1:
+                        is_seg = bool((lcfg.get("hours") or {}).get(model, {}).get("segmented", False))
+                        if is_seg and mcfg.get("forecast_schedule", {}).get("animation_segments"):
+                            hrs_set = set(hrs)
+                            for seg in mcfg["forecast_schedule"]["animation_segments"]:
+                                sf_hrs = [hh for hh in range(seg["start_hour"], seg["end_hour"] + 1, seg["step"]) if hh in hrs_set]
+                                if sf_hrs:
+                                    seg_specs.append((seg["name"], sf_hrs))
+                        else:
+                            seg_specs.append((f"f{hrs[0]:03d}-f{hrs[-1]:03d}", list(hrs)))
+
+                    layer_specs_for_overlays.append({
+                        "model": model, "model_display": model_display, "region": region, "reg_cfg": reg_cfg, "lcfg": lcfg
+                    })
+                    layer_states[(model, lid)] = {
+                        "model": model,
+                        "layer": lid,
+                        "lcfg": lcfg,
+                        "hrs": list(hrs),
+                        "expected_count": len(hrs),
+                        "old_cycle": old_cyc,
+                        "run_id": run_id,
+                        "region": region,
+                        "reg_cfg": reg_cfg,
+                        "model_display": model_display,
+                        "cycle_str": cycle_str,
+                        "sdir": sdir,
+                        "gdir": gdir,
+                        "lat_b": lat_b,
+                        "lon_b": lon_b,
+                        "frame_deps": frame_deps,
+                        "vqc_deps": vqc_deps,
+                        "seg_specs": seg_specs,
+                        "frames_submitted": set(),
+                        "frames_done": {},       # h -> Path
+                        "vqc_submitted": False,
+                        "vqc_result": None,
+                        "segs_submitted": set(), # seg_idx
+                        "segs_done": {},         # seg_idx -> result dict
+                        "failed_reason": None,
+                        "finalized": False,
+                        "ren_cpu_s": 0.0,
+                        "gif_cpu_s": 0.0,
+                    }
+
+                model_contexts[model] = {
+                    "mcfg": mcfg,
+                    "date_str": date_str,
+                    "cycle_str": cycle_str,
+                    "dm": dm,
+                    "q_by_h": q_by_h,
+                    "hour_dependents": hour_dependents,
+                    "downloaded": {},
+                    "ready_hours": set(),
+                    "dl_t0": None,
+                    "dl_total_s": 0.0,
+                    "dl_pending_count": len(q_by_h),
+                    "pending_layers_count": len(pending_layers),
+                }
+
+            except Exception as me:
+                logger.exception("Model %s failed: %s", model, me)
+                results.append({
+                    "model": model, "layer": "*", "old_cycle": "n/a", "new_cycle": "n/a",
+                    "status": "FAILED", "reason": str(me)[:80], "dl_s": 0.0, "ren_s": 0.0, "gif_s": 0.0,
+                })
+
+        if dry_run or not layer_states:
+            return {
+                "dry_run": dry_run,
+                "free_gb": round(free_gb, 2),
+                "est_mb_needed": round(est_mb_total, 1),
+                "retention_preview": ret_preview,
+                "results": results,
+            }
+
+        # 2. Build static overlays ONCE safely in coordinator before workers start
+        base_overlay_s = _prebuild_static_overlays(layer_specs_for_overlays, settings)
+
+        def _download_hour_job(model_name: str, hr: int, qs_dict: Dict[Tuple[str, Optional[str], Optional[str]], Dict[str, Any]]):
+            ctx = model_contexts[model_name]
+            dm_inst: DownloadManager = ctx["dm"]
+            mcfg_m = ctx["mcfg"]
+            d_s = ctx["date_str"]
+            c_s = ctx["cycle_str"]
+            grib_rel = mcfg_m["file_patterns"]["grib"].format(date=d_s, cycle=c_s, hour=hr)
+            idx_rel = mcfg_m["file_patterns"]["index"].format(date=d_s, cycle=c_s, hour=hr)
+            qs_list = list(qs_dict.values())
+            paths_map = dm_inst.download_hour_fields(
+                model=model_name, date=d_s, cycle=c_s, forecast_hour=hr,
+                relative_grib_path=grib_rel, relative_idx_path=idx_rel, queries=qs_list,
+            )
+            res_hr: Dict[Tuple[str, str, Optional[str]], Path] = {}
+            for q in qs_list:
+                fname = DownloadManager.build_cache_filename(model_name, d_s, c_s, hr, q["var"], q["level"], tag=q.get("tag"))
+                cpath = dm_inst._get_hour_cache_dir(model_name, d_s, c_s) / fname
+                if not cpath.exists():
+                    cpath = paths_map[(q["var"], q["level"])]
+                res_hr[(q["var"], q["level"], q.get("ftime"))] = cpath
+            return model_name, hr, res_hr
+
+        def _maybe_finalize_layer(lk: Tuple[str, str]) -> None:
+            st = layer_states[lk]
+            if st["finalized"]:
+                return
+
+            model_name = st["model"]
+            lid = st["layer"]
+            ctx = model_contexts[model_name]
+            dl_s = ctx["dl_total_s"] / max(1, ctx["pending_layers_count"])
+
+            if st["failed_reason"] is not None:
+                # Only finalize once no active futures remain for this layer, OR immediately if failed
+                st["finalized"] = True
+                results.append({
+                    "model": model_name, "layer": lid, "old_cycle": st["old_cycle"], "new_cycle": st["run_id"],
+                    "status": "FAILED", "reason": str(st["failed_reason"])[:80],
+                    "dl_s": dl_s, "ren_s": st["ren_cpu_s"], "gif_s": st["gif_cpu_s"],
+                })
+                return
+
+            all_frames_done = len(st["frames_done"]) == st["expected_count"]
+            all_segs_done = len(st["segs_done"]) == len(st["seg_specs"])
+            vqc_done = st["vqc_result"] is not None
+            if not (all_frames_done and all_segs_done and vqc_done):
+                return
+
+            st["finalized"] = True
+            lcfg = st["lcfg"]
+            hrs = st["hrs"]
+            frames = [st["frames_done"][h] for h in hrs]
+            val_qc = st["vqc_result"]
+            val_ok = val_qc["status"] == "PASS"
+
+            gif_or_single_ok = True
+            segments_meta: List[Dict[str, Any]] = []
+            gif_names: List[str] = []
+            if len(frames) == 1:
+                gif_or_single_ok = validate_single_frame(frames[0])
+            else:
+                for idx in range(len(st["seg_specs"])):
+                    sr = st["segs_done"][idx]
+                    segments_meta.append(sr["seg_meta"])
+                    gif_names.append(sr["selected_name"])
+                    if not sr["qc_ok"]:
+                        gif_or_single_ok = False
+
+            all_qc_passed = gif_or_single_ok and val_ok
+            manifest = {
+                "summary": {
+                    "model": model_name,
+                    "layer": lid,
+                    "region": st["region"],
+                    "run_id": st["run_id"],
+                    "status": "complete" if all_qc_passed else "qc_failed",
+                    "frames_expected": len(hrs),
+                    "frames_succeeded": len(frames),
+                    "frames_failed": 0 if all_qc_passed else 1,
+                    "qc_passed": all_qc_passed,
+                    "gif_or_single_qc": "PASS" if gif_or_single_ok else "FAIL",
+                    "single_frame_qc_rule": "PNG exists >= 50KB, RGB >= 900x600, std > 5.0, Value QC <= 0.001" if len(frames) == 1 else "GIF validate_gif on selected file",
+                    "value_qc": val_qc,
+                    "palette": lcfg["colortable"],
+                    "xarray_diff": val_qc["max_diff"],
+                    "timing": {"dl_s": round(dl_s, 2), "render_s": round(st["ren_cpu_s"], 2), "gif_s": round(st["gif_cpu_s"], 2)},
+                    "segments": segments_meta,
+                }
+            }
+            advanced = update_pointers_if_valid(
+                eff_output_root, model_name, lid, st["region"], st["run_id"],
+                [f.name for f in frames], gif_names, manifest, all_qc_passed,
+            )
+            status_str = "UPDATED" if advanced else ("QC_FAILED" if not all_qc_passed else "KEPT_NEWER")
+            results.append({
+                "model": model_name, "layer": lid, "old_cycle": st["old_cycle"], "new_cycle": st["run_id"],
+                "status": status_str, "reason": "" if all_qc_passed else "QC failed",
+                "dl_s": dl_s, "ren_s": st["ren_cpu_s"], "gif_s": st["gif_cpu_s"],
+            })
+
+        # 3. Execute single shared ProcessPoolExecutor + bounded ThreadPoolExecutor DAG
+        pool_cls = _InlineExecutor if in_process else ProcessPoolExecutor
+        pool_kwargs = {} if in_process else {
+            "max_workers": eff_workers,
+            "initializer": _worker_init,
+            "initargs": (omp_threads, str(project_root)),
+        }
+
+        peak_total_rss_mib = 0.0
+        known_pids: set[int] = {os.getpid()}
+
+        with ThreadPoolExecutor(max_workers=dl_threads) as dl_pool, pool_cls(**pool_kwargs) as proc_pool:
+            active_futures: Dict[Any, Tuple[str, Any]] = {}
+
+            # Queue all per-hour downloads cleanly across models
+            for model_name, ctx in model_contexts.items():
+                ctx["dl_t0"] = time.perf_counter()
+                for hr, qd in sorted(ctx["q_by_h"].items()):
+                    fut = dl_pool.submit(_download_hour_job, model_name, hr, qd)
+                    active_futures[fut] = ("dl", (model_name, hr))
+
+            def _submit_ready_for_model(model_name: str) -> None:
+                ctx = model_contexts[model_name]
+                ready = ctx["ready_hours"]
+                for lk, st in layer_states.items():
+                    if lk[0] != model_name or st["failed_reason"] is not None or st["finalized"]:
+                        continue
+                    # Value QC submission once required hours are ready
+                    if not st["vqc_submitted"] and set(st["vqc_deps"]).issubset(ready):
+                        st["vqc_submitted"] = True
+                        vjob = {
+                            "model": model_name, "layer": st["layer"], "lcfg": st["lcfg"],
+                            "hrs": st["hrs"],
+                            "downloaded": {dh: ctx["downloaded"][dh] for dh in st["vqc_deps"]},
+                            "lat_b": st["lat_b"], "lon_b": st["lon_b"],
+                        }
+                        vfut = proc_pool.submit(_value_qc_task, vjob)
+                        active_futures[vfut] = ("vqc", lk)
+
+                    # Frame render submission for every ready hour
+                    for h in st["hrs"]:
+                        if h in st["frames_submitted"]:
+                            continue
+                        deps = st["frame_deps"][h]
+                        if set(deps).issubset(ready):
+                            st["frames_submitted"].add(h)
+                            fjob = {
+                                "model": model_name,
+                                "layer": st["layer"],
+                                "hour": h,
+                                "lcfg": st["lcfg"],
+                                "reg_cfg": st["reg_cfg"],
+                                "lat_b": st["lat_b"],
+                                "lon_b": st["lon_b"],
+                                "hour_paths": {dh: ctx["downloaded"][dh] for dh in deps},
+                                "dest_png": str(st["sdir"] / f"f{h:03d}.png"),
+                                "cycle_str": st["cycle_str"],
+                                "colortables": settings.colortables,
+                                "branding": settings.branding,
+                                "model_display": st["model_display"],
+                            }
+                            ffut = proc_pool.submit(_render_frame_task, fjob)
+                            active_futures[ffut] = ("frame", (model_name, st["layer"], h))
+
+            def _submit_ready_segments(lk: Tuple[str, str]) -> None:
+                st = layer_states[lk]
+                if st["failed_reason"] is not None or st["finalized"]:
+                    return
+                for seg_idx, (seg_name, seg_hrs) in enumerate(st["seg_specs"]):
+                    if seg_idx in st["segs_submitted"]:
+                        continue
+                    if all(hh in st["frames_done"] for hh in seg_hrs):
+                        st["segs_submitted"].add(seg_idx)
+                        gjob = {
+                            "model": st["model"],
+                            "layer": st["layer"],
+                            "seg_idx": seg_idx,
+                            "segment": seg_name,
+                            "seg_frames": [str(st["frames_done"][hh]) for hh in seg_hrs],
+                            "gdir": str(st["gdir"]),
+                            "colortable_key": st["lcfg"]["colortable"],
+                            "colortables": settings.colortables,
+                        }
+                        gfut = proc_pool.submit(_gif_segment_task, gjob)
+                        active_futures[gfut] = ("gif", (st["model"], st["layer"], seg_idx))
+
+            # Main event loop
+            last_rss_check = 0.0
+            while active_futures:
+                done, _ = wait(active_futures.keys(), return_when=FIRST_COMPLETED)
+                for fut in done:
+                    kind_tag, meta_id = active_futures.pop(fut)
+                    if kind_tag == "dl":
+                        model_name, hr = meta_id
+                        ctx = model_contexts[model_name]
+                        ctx["dl_pending_count"] -= 1
+                        if ctx["dl_pending_count"] == 0:
+                            ctx["dl_total_s"] = time.perf_counter() - ctx["dl_t0"]
+                        try:
+                            _, _, res_hr = fut.result()
+                            ctx["downloaded"][hr] = res_hr
+                            ctx["ready_hours"].add(hr)
+                            _submit_ready_for_model(model_name)
+                        except Exception as exc:
+                            logger.exception("Download %s f%03d failed: %s", model_name, hr, exc)
+                            for lk in ctx["hour_dependents"].get(hr, set()):
+                                st = layer_states[lk]
+                                if st["failed_reason"] is None:
+                                    st["failed_reason"] = f"dl f{hr:03d}: {exc}"
+                                    _maybe_finalize_layer(lk)
+                    elif kind_tag == "frame":
+                        model_name, lid, h = meta_id
+                        lk = (model_name, lid)
+                        st = layer_states[lk]
+                        try:
+                            res = fut.result()
+                            known_pids.add(int(res["pid"]))
+                            st["frames_done"][h] = Path(res["dest_png"])
+                            st["ren_cpu_s"] += float(res["elapsed_s"])
+                            _submit_ready_segments(lk)
+                            _maybe_finalize_layer(lk)
+                        except Exception as exc:
+                            logger.exception("Frame %s.%s f%03d failed: %s", model_name, lid, h, exc)
+                            if st["failed_reason"] is None:
+                                st["failed_reason"] = f"frame f{h:03d}: {exc}"
+                                _maybe_finalize_layer(lk)
+                    elif kind_tag == "vqc":
+                        lk = meta_id
+                        st = layer_states[lk]
+                        try:
+                            res = fut.result()
+                            known_pids.add(int(res["pid"]))
+                            st["vqc_result"] = res["value_qc"]
+                            _maybe_finalize_layer(lk)
+                        except Exception as exc:
+                            logger.exception("Value QC %s.%s failed: %s", lk[0], lk[1], exc)
+                            if st["failed_reason"] is None:
+                                st["failed_reason"] = f"value_qc: {exc}"
+                                _maybe_finalize_layer(lk)
+                    elif kind_tag == "gif":
+                        model_name, lid, seg_idx = meta_id
+                        lk = (model_name, lid)
+                        st = layer_states[lk]
+                        try:
+                            res = fut.result()
+                            known_pids.add(int(res["pid"]))
+                            st["segs_done"][seg_idx] = res
+                            st["gif_cpu_s"] += float(res["elapsed_s"])
+                            _maybe_finalize_layer(lk)
+                        except Exception as exc:
+                            logger.exception("GIF %s.%s seg %s failed: %s", model_name, lid, seg_idx, exc)
+                            if st["failed_reason"] is None:
+                                st["failed_reason"] = f"gif seg {seg_idx}: {exc}"
+                                _maybe_finalize_layer(lk)
+
+                now_t = time.perf_counter()
+                if now_t - last_rss_check >= 1.5 or not active_futures:
+                    last_rss_check = now_t
+                    rss_now = _sample_pids_rss_mib(sorted(known_pids))
+                    if rss_now > peak_total_rss_mib:
+                        peak_total_rss_mib = rss_now
+
+            # Final pass in case any zero-hour edge layer needs finalization
+            for lk in list(layer_states):
+                _maybe_finalize_layer(lk)
+
+        wall_clock_s = time.perf_counter() - t_wall0
+        ot1 = os.times()
+        cpu_time_s = (ot1.user - ot0.user) + (ot1.system - ot0.system) + (ot1.children_user - ot0.children_user) + (ot1.children_system - ot0.children_system)
+        self_peak_mib = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1048576.0
+        peak_rss_mib = max(peak_total_rss_mib, self_peak_mib)
+
+        return {
+            "dry_run": dry_run,
+            "free_gb": round(free_gb, 2),
+            "est_mb_needed": round(est_mb_total, 1),
+            "retention_preview": ret_preview,
+            "workers": eff_workers,
+            "memory_limit_mb": max_memory_mb,
+            "base_overlay_s": round(base_overlay_s, 2),
+            "wall_clock_s": round(wall_clock_s, 2),
+            "cpu_time_s": round(cpu_time_s, 2),
+            "peak_rss_mib": round(peak_rss_mib, 2),
+            "results": results,
+        }
+    finally:
+        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
+        lock_fh.close()
