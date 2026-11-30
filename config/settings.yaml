@@ -15,6 +15,12 @@ pipeline:
   backoff_factor: 2.0
   user_agent: "SpartanWeatherPipeline/1.0"
 
+gif_qc:
+  max_gif_mb: 8.0
+  pass_mean_threshold: 4.0
+  pass_mean_threshold_1200w: 4.0
+  pass_cb_threshold: 6.0
+
 storage:
   backend: "local" # options: "local", "s3"
   local_base_path: "./data/output"

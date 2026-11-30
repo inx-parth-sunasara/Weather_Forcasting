@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import time
 from pathlib import Path
 from typing import Dict, Any, Tuple, Optional, List
@@ -291,7 +292,13 @@ class FastTemperatureRenderer:
         map_w_approx = fig_w_px * float(axes_rect[2])
         px_per_970 = float((branding_cfg or {}).get("pivotal_line_px_per_970", 1.0))
         piv_lw_pt = (map_w_approx / 970.0) * px_per_970 * (72.0 / dpi)
-        MapRenderer.add_features(ax, base_water=False, line_style=eff_line_style, pivotal_linewidth_pt=piv_lw_pt)
+        MapRenderer.add_features(
+            ax,
+            base_water=False,
+            line_style=eff_line_style,
+            pivotal_linewidth_pt=piv_lw_pt,
+            bounds=region_cfg.get("bounds"),
+        )
 
         # Colorbar & LUT setup
         if stops:
@@ -354,8 +361,10 @@ class FastTemperatureRenderer:
         map_w = x1 - x0
         map_h = y1 - y0
 
-        # Save transparent overlay PNG
-        fig.savefig(overlay_path, dpi=dpi, transparent=True)
+        # Save transparent overlay PNG atomically
+        tmp_overlay = overlay_path.with_suffix(".overlay.tmp.png")
+        fig.savefig(tmp_overlay, dpi=dpi, transparent=True)
+        os.replace(tmp_overlay, overlay_path)
         plt.close(fig)
 
         # Precompute pixel -> (lon, lat) grid for map interior
@@ -379,8 +388,9 @@ class FastTemperatureRenderer:
             branding_cfg=branding_cfg,
         )
 
+        tmp_grid = grid_path.with_suffix(".grid.tmp.npz")
         np.savez_compressed(
-            grid_path,
+            tmp_grid,
             x0=x0, y0=y0, x1=x1, y1=y1,
             lon_2d=lon_2d, lat_2d=lat_2d,
             label_pts=label_pts,
@@ -388,6 +398,7 @@ class FastTemperatureRenderer:
             levels_edges=levels_edges,
             low=low, high=high,
         )
+        os.replace(tmp_grid, grid_path)
         overlay_im = Image.open(overlay_path).convert("RGBA")
         bundle = {
             "overlay_im": overlay_im,
@@ -464,16 +475,23 @@ class FastTemperatureRenderer:
             dlat = float(lat_1d[1] - lat_1d[0])
             dlon = float(lon_1d[1] - lon_1d[0])
 
-            # Safety check 1: raise ValueError if GRIB and map longitudes are unreconciled
+            # Handle bounded 0..360 grids cleanly (e.g. Pacific HAFS storms at 181..201 E)
+            # while still rejecting uncropped global 0..360 GRIB payloads against negative maps.
             map_has_neg = bool(np.nanmin(lon_2d) < 0)
             grib_is_360 = bool(np.nanmin(lon_1d) >= 0 and np.nanmax(lon_1d) > 180)
-            if map_has_neg and grib_is_360:
+            grib_span = float(abs(lon_1d[-1] - lon_1d[0]))
+            lon_2d_eff = lon_2d
+            if grib_is_360 and region_cfg.get("wrap_lon_360") and grib_span < 350.0:
+                lon_2d_eff = float(lon_1d[0]) + ((lon_2d.astype(np.float64) - float(lon_1d[0])) % 360.0)
+                # Keep pixels slightly west of domain start negative offset cleanly bounded
+                lon_2d_eff = np.where(lon_2d_eff > float(lon_1d[-1]) + 180.0, lon_2d_eff - 360.0, lon_2d_eff)
+            elif map_has_neg and grib_is_360:
                 raise ValueError(
                     "Unreconciled longitude coordinate systems: map has negative longitudes "
                     f"[{np.nanmin(lon_2d):.1f}..{np.nanmax(lon_2d):.1f}] but GRIB is 0..360 "
                     f"[{np.nanmin(lon_1d):.1f}..{np.nanmax(lon_1d):.1f}]."
                 )
-            map_is_360 = bool(np.nanmin(lon_2d) >= 0 and np.nanmax(lon_2d) > 180)
+            map_is_360 = bool(np.nanmin(lon_2d_eff) >= 0 and np.nanmax(lon_2d_eff) > 180)
             grib_has_neg = bool(np.nanmin(lon_1d) < 0)
             if map_is_360 and grib_has_neg:
                 raise ValueError(
@@ -481,7 +499,7 @@ class FastTemperatureRenderer:
                 )
 
             fi = (lat_2d - float(lat_1d[0])) / dlat
-            fj = (lon_2d - float(lon_1d[0])) / dlon
+            fj = (lon_2d_eff - float(lon_1d[0])) / dlon
 
         H, W = vals_f.shape
         oob_mask = (fi < 0.0) | (fi >= H - 1.0) | (fj < 0.0) | (fj >= W - 1.0) if is_lambert else None
@@ -512,6 +530,9 @@ class FastTemperatureRenderer:
         idx = np.searchsorted(levels_edges, interp, side="right")
         idx = np.clip(idx, 0, len(lut_rgb) - 1)
         raster_rgb = lut_rgb[idx]
+        nan_mask = ~np.isfinite(interp)
+        if np.any(nan_mask):
+            raster_rgb[nan_mask] = 255
         if oob_mask is not None:
             raster_rgb[oob_mask] = 255
 

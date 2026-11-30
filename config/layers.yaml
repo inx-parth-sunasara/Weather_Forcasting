@@ -182,6 +182,8 @@ pipeline_layers:
     under_white: false
     hours:
       gfs: { start: 0, end: 48, step: 3 }
+      hafsa: { start: 0, end: 24, step: 3 }
+      hafsb: { start: 0, end: 24, step: 3 }
 
   cloud_cover_total:
     kind: "percent"

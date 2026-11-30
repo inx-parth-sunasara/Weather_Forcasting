@@ -302,13 +302,19 @@ def main():
                 optimize=True,
                 target_width=1400,
             )
-            GifGenerator.validate_gif(gif_path=gif_path, frame_paths=seg_frames)
+            gif_qc_cfg = settings.app.get("gif_qc", {})
+            max_gif_mb = float(gif_qc_cfg.get("max_gif_mb", 8.0))
+            mean_thresh = float(gif_qc_cfg.get("pass_mean_threshold", 4.0))
+            mean_thresh_1200 = float(gif_qc_cfg.get("pass_mean_threshold_1200w", 4.0))
+            cb_thresh = float(gif_qc_cfg.get("pass_cb_threshold", 6.0))
+
+            GifGenerator.validate_gif(gif_path=gif_path, frame_paths=seg_frames, pass_mean_threshold=mean_thresh, pass_cb_threshold=cb_thresh)
             gif_mb = gif_path.stat().st_size / (1024.0 * 1024.0)
 
             gif_1200_mb = None
-            if gif_mb > 8.0:
+            if gif_mb > max_gif_mb:
                 gif_1200_path = gif_dir / f"{layer}_{seg_name}_1200w.gif"
-                print(f"Segment {seg_name} GIF is {gif_mb:.2f} MB (> 8 MB). Generating 1200px version...")
+                print(f"Segment {seg_name} GIF is {gif_mb:.2f} MB (> {max_gif_mb} MB). Generating 1200px version...")
                 GifGenerator.create_gif(
                     frame_paths=seg_frames,
                     dest_path=gif_1200_path,
@@ -323,7 +329,8 @@ def main():
                 GifGenerator.validate_gif(
                     gif_path=gif_1200_path,
                     frame_paths=seg_frames,
-                    pass_mean_threshold=4.5,
+                    pass_mean_threshold=mean_thresh_1200,
+                    pass_cb_threshold=cb_thresh,
                 )
                 gif_1200_mb = round(gif_1200_path.stat().st_size / (1024.0 * 1024.0), 2)
 

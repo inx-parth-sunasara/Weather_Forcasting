@@ -155,3 +155,49 @@ models:
         wrfsubh:
           grib: "hrrr.{date}/conus/hrrr.t{cycle}z.wrfsubhf{hour:02d}.grib2"
           index: "hrrr.{date}/conus/hrrr.t{cycle}z.wrfsubhf{hour:02d}.grib2.idx"
+
+  hafsa:
+    name: "HAFS-A 0.02°"
+    provider: "NOAA"
+    coverage: "storm_nest"
+    resolution: "0.02deg"
+    default_region: "HAFS_storm"
+    stale_hours: 12.0
+    latency_minutes: 120
+    palette_confirmation: "pending_client_confirmation"
+    active_layers:
+      - rh_700_300_mean
+    sources:
+      primary:
+        type: "noaa_nomads"
+        base_url: "https://nomads.ncep.noaa.gov/pub/data/nccf/com/hafs/prod"
+      fallback: null
+    forecast_schedule:
+      step_hours: 3
+      max_forecast_hour: 24
+    file_patterns:
+      grib: "hfsa.{date}/{cycle}/{storm}.{date}{cycle}.hfsa.storm.atm.f{hour:03d}.grb2"
+      index: "hfsa.{date}/{cycle}/{storm}.{date}{cycle}.hfsa.storm.atm.f{hour:03d}.grb2.idx"
+
+  hafsb:
+    name: "HAFS-B 0.02°"
+    provider: "NOAA"
+    coverage: "storm_nest"
+    resolution: "0.02deg"
+    default_region: "HAFS_storm"
+    stale_hours: 12.0
+    latency_minutes: 120
+    palette_confirmation: "pending_client_confirmation"
+    active_layers:
+      - rh_700_300_mean
+    sources:
+      primary:
+        type: "noaa_nomads"
+        base_url: "https://nomads.ncep.noaa.gov/pub/data/nccf/com/hafs/prod"
+      fallback: null
+    forecast_schedule:
+      step_hours: 3
+      max_forecast_hour: 24
+    file_patterns:
+      grib: "hfsb.{date}/{cycle}/{storm}.{date}{cycle}.hfsb.storm.atm.f{hour:03d}.grb2"
+      index: "hfsb.{date}/{cycle}/{storm}.{date}{cycle}.hfsb.storm.atm.f{hour:03d}.grb2.idx"

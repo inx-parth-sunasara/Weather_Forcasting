@@ -33,3 +33,21 @@ branding:
       spear:
         asset: "Spear_Sized.png"
         position: [0.97, 0.952]
+    hafsa:
+      show_latlon_ticks: true
+      logo:
+        asset: "Spartan Icon Medium.png"
+        width_fraction: 0.148
+        position: [0.015, 0.015]
+      spear:
+        asset: "Spear_Sized.png"
+        position: [0.97, 0.952]
+    hafsb:
+      show_latlon_ticks: true
+      logo:
+        asset: "Spartan Icon Medium.png"
+        width_fraction: 0.148
+        position: [0.015, 0.015]
+      spear:
+        asset: "Spear_Sized.png"
+        position: [0.97, 0.952]

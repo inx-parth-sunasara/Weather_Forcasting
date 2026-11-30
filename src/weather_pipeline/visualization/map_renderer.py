@@ -49,45 +49,66 @@ def _crop_to_alpha(img_array: np.ndarray) -> np.ndarray:
     return img_array
 
 
-def _load_cached_geoms() -> Dict[str, Any]:
-    """Load client shapefile geometries with spatial pre-filtering once per process."""
-    global _SHAPEFILE_CACHE
-    if _SHAPEFILE_CACHE:
-        return _SHAPEFILE_CACHE
+_SHAPEFILE_CACHE_BY_KEY: Dict[str, Dict[str, Any]] = {}
 
+
+def _load_cached_geoms(bounds: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Load shapefile geometries filtered to `bounds` (fast North America cache reused when inside CONUS bbox)."""
+    global _SHAPEFILE_CACHE_BY_KEY
     from cartopy.io import shapereader
     from shapely.geometry import box
 
+    if bounds is None:
+        key = "na"
+    else:
+        lmin = float(bounds.get("lon_min", -145.0))
+        lmax = float(bounds.get("lon_max", -45.0))
+        bmin = float(bounds.get("lat_min", 12.0))
+        bmax = float(bounds.get("lat_max", 68.0))
+        if lmin >= -145.0 and lmax <= -45.0 and bmin >= 12.0 and bmax <= 68.0:
+            key = "na"
+        else:
+            key = "global"
+
+    if key in _SHAPEFILE_CACHE_BY_KEY:
+        return _SHAPEFILE_CACHE_BY_KEY[key]
+
     geoms_map: Dict[str, Any] = {}
-    na_bbox = box(-145, 12, -45, 68)
+    bbox_filter = box(-145, 12, -45, 68) if key == "na" else None
+
+    def _read_recs(path: Path) -> List[Any]:
+        reader = shapereader.Reader(str(path))
+        if bbox_filter is None:
+            return [rec.geometry for rec in reader.records()]
+        return [rec.geometry for rec in reader.records() if bbox_filter.intersects(rec.geometry)]
 
     states_path = SHAPEFILES_DIR / "ne_10m_admin_1_states_provinces.shp"
     if states_path.exists():
-        reader = shapereader.Reader(str(states_path))
-        geoms_map["states"] = [rec.geometry for rec in reader.records() if na_bbox.intersects(rec.geometry)]
+        geoms_map["states"] = _read_recs(states_path)
 
     coast_path = SHAPEFILES_DIR / "ne_10m_coastline.shp"
     if coast_path.exists():
-        reader = shapereader.Reader(str(coast_path))
-        geoms_map["coastline"] = [rec.geometry for rec in reader.records() if na_bbox.intersects(rec.geometry)]
+        geoms_map["coastline"] = _read_recs(coast_path)
 
     country_path = SHAPEFILES_DIR / "ne_50m_admin_0_countries.shp"
     if country_path.exists():
-        reader = shapereader.Reader(str(country_path))
-        geoms_map["countries"] = [rec.geometry for rec in reader.records() if na_bbox.intersects(rec.geometry)]
+        geoms_map["countries"] = _read_recs(country_path)
 
     lakes_path = PROJECT_ROOT / ".local-share" / "cartopy" / "shapefiles" / "natural_earth" / "physical" / "ne_10m_lakes.shp"
     if lakes_path.exists():
-        reader = shapereader.Reader(str(lakes_path))
-        geoms_map["lakes"] = [rec.geometry for rec in reader.records() if na_bbox.intersects(rec.geometry)]
+        geoms_map["lakes"] = _read_recs(lakes_path)
 
-    _SHAPEFILE_CACHE = geoms_map
-    return _SHAPEFILE_CACHE
+    _SHAPEFILE_CACHE_BY_KEY[key] = geoms_map
+    return geoms_map
 
 
-def _load_cached_features(line_style: str = "default", pivotal_linewidth_pt: float = 0.96) -> Dict[str, Any]:
+def _load_cached_features(
+    line_style: str = "default",
+    pivotal_linewidth_pt: float = 0.96,
+    bounds: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
     """Build Cartopy ShapelyFeatures for the requested line style ('default' or 'pivotal_style')."""
-    geoms_map = _load_cached_geoms()
+    geoms_map = _load_cached_geoms(bounds=bounds)
     features: Dict[str, Any] = {}
 
     if line_style == "pivotal_style":
@@ -210,20 +231,49 @@ class MapRenderer:
             bot_trans = mtransforms.offset_copy(ax.transData, fig=fig, x=0, y=-4, units="points")
             left_trans = mtransforms.offset_copy(ax.transData, fig=fig, x=-4, y=0, units="points")
 
+            bounds = region_cfg.get("bounds", {})
+            b_lon_min = float(bounds.get("lon_min", -130.0))
+            b_lon_max = float(bounds.get("lon_max", -60.0))
+            b_lat_min = float(bounds.get("lat_min", 20.0))
+            b_lat_max = float(bounds.get("lat_max", 55.0))
+            mid_lon = 0.5 * (b_lon_min + b_lon_max)
+            mid_lat = 0.5 * (b_lat_min + b_lat_max)
+
             labels_cfg = region_cfg.get("labels", {})
             labels_mode = region_cfg.get("labels_mode", "exact")
-            target_lons = labels_cfg.get("lons", [-120, -110, -100, -90, -80, -70])
-            target_lats = labels_cfg.get("lats", [20, 25, 30, 35, 40, 45, 50])
+            if "lons" in labels_cfg:
+                target_lons = labels_cfg["lons"]
+            else:
+                step_l = 4 if (b_lon_max - b_lon_min) <= 22.0 else 5
+                target_lons = [v for v in range(int(np.ceil(b_lon_min / step_l)) * step_l, int(np.floor(b_lon_max / step_l)) * step_l + 1, step_l)]
+            if "lats" in labels_cfg:
+                target_lats = labels_cfg["lats"]
+            else:
+                step_b = 4 if (b_lat_max - b_lat_min) <= 22.0 else 5
+                target_lats = [v for v in range(int(np.ceil(b_lat_min / step_b)) * step_b, int(np.floor(b_lat_max / step_b)) * step_b + 1, step_b)]
 
             is_cylindrical = isinstance(proj, (ccrs.PlateCarree, ccrs.Mercator))
+
+            def _fmt_lon(val: float) -> str:
+                w = ((float(val) + 180.0) % 360.0) - 180.0
+                if abs(w) < 1e-6:
+                    return "0°"
+                if abs(abs(w) - 180.0) < 1e-6:
+                    return "180°"
+                return f"{abs(w):g}°W" if w < 0 else f"{w:g}°E"
+
+            def _fmt_lat(val: float) -> str:
+                v = float(val)
+                if abs(v) < 1e-6:
+                    return "0°"
+                return f"{abs(v):g}°S" if v < 0 else f"{v:g}°N"
 
             # Bottom edge longitude crossings
             for lon in target_lons:
                 if is_cylindrical:
-                    x_c, _ = proj.transform_point(float(lon), 35.0, pc)
+                    x_c, _ = proj.transform_point(float(lon), mid_lat, pc)
                 elif labels_mode == "client":
                     # Client sample evenly spaces bottom labels linearly between lon_min and lon_max
-                    bounds = region_cfg.get("bounds", {})
                     l_min = bounds.get("lon_min", -130.0)
                     l_max = bounds.get("lon_max", -65.0)
                     frac = (float(lon) - l_min) / (l_max - l_min)
@@ -241,7 +291,7 @@ class MapRenderer:
                     x_c, _ = proj.transform_point(lon, lat_c, pc)
                 if x_min <= x_c <= x_max:
                     ax.text(
-                        x_c, y_min, f"{abs(lon)}°W",
+                        x_c, y_min, _fmt_lon(lon),
                         transform=bot_trans, ha="center", va="top",
                         fontsize=8, color="#333333", clip_on=False
                     )
@@ -249,7 +299,7 @@ class MapRenderer:
             # True left edge latitude crossings
             for lat in target_lats:
                 if is_cylindrical:
-                    _, y_c = proj.transform_point(-95.0, float(lat), pc)
+                    _, y_c = proj.transform_point(mid_lon, float(lat), pc)
                 else:
                     low, high = -160.0, -90.0
                     for _ in range(50):
@@ -263,7 +313,7 @@ class MapRenderer:
                     _, y_c = proj.transform_point(lon_c, lat, pc)
                 if y_min <= y_c <= y_max:
                     ax.text(
-                        x_min, y_c, f"{lat}°N",
+                        x_min, y_c, _fmt_lat(lat),
                         transform=left_trans, ha="right", va="center",
                         fontsize=8, color="#333333", clip_on=False
                     )
@@ -271,9 +321,15 @@ class MapRenderer:
         return fig, ax
 
     @staticmethod
-    def add_features(ax: plt.Axes, base_water: bool = False, line_style: str = "default", pivotal_linewidth_pt: float = 0.96) -> None:
+    def add_features(
+        ax: plt.Axes,
+        base_water: bool = False,
+        line_style: str = "default",
+        pivotal_linewidth_pt: float = 0.96,
+        bounds: Optional[Dict[str, Any]] = None,
+    ) -> None:
         """Add boundary lines strictly using local client shapefiles."""
-        shapefile_feats = _load_cached_features(line_style=line_style, pivotal_linewidth_pt=pivotal_linewidth_pt)
+        shapefile_feats = _load_cached_features(line_style=line_style, pivotal_linewidth_pt=pivotal_linewidth_pt, bounds=bounds)
 
         if "states" in shapefile_feats:
             ax.add_feature(shapefile_feats["states"])
