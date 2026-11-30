@@ -19,8 +19,28 @@ os.environ.setdefault("CARTOPY_DATA_DIR", str(PROJECT_ROOT / ".local-share" / "c
 from weather_pipeline.pipeline.latest_runner import run_latest
 
 
+def print_plan(plan: dict) -> None:
+    print(f"\n=== EXECUTION PLAN (mode={plan['mode']}, max_hour={plan['max_hour']}) ===")
+    headers = ["model", "cycle type", "layers", "frames/layer", "total PNGs", "est DL (MB)", "est CPU (s)"]
+    rows = []
+    for r in plan["rows"]:
+        fvals = sorted(set(r["frames_per_layer"].values()))
+        f_str = str(fvals[0]) if len(fvals) == 1 else f"{min(fvals)}..{max(fvals)}"
+        rows.append([r["model"], r["cycle_type"], str(r["layers"]), f_str, str(r["total_pngs"]), str(r["est_dl_mb"]), str(r["est_cpu_s"])])
+    widths = [max(len(h), max((len(row[i]) for row in rows), default=0)) for i, h in enumerate(headers)]
+    sep = "+-" + "-+-".join("-" * w for w in widths) + "-+"
+    fmt = "| " + " | ".join(f"{{:<{w}}}" for w in widths) + " |"
+    print(sep)
+    print(fmt.format(*headers))
+    print(sep)
+    for row in rows:
+        print(fmt.format(*row))
+    print(sep)
+    print(f"Total (primary cycle): {plan['total_pngs']} PNGs | ~{plan['est_dl_mb']} MB download | ~{plan['est_cpu_s']}s CPU (~{plan['est_cpu_s']/60:.1f} min)")
+
+
 def print_summary(report: dict) -> None:
-    mode = "DRY-RUN" if report["dry_run"] else "REAL RUN"
+    mode = "DRY-RUN" if report.get("dry_run") else f"REAL RUN ({report.get('mode', 'full')})"
     ret = report["retention_preview"]
     print(f"\n=== RUN_LATEST ({mode}) ===")
     print(f"Free disk space: {report['free_gb']:.2f} GB | Estimated download+output needed: {report['est_mb_needed']:.1f} MB")
@@ -31,10 +51,9 @@ def print_summary(report: dict) -> None:
 
     rows = report["results"]
     headers = ["model", "layer", "old cycle", "new cycle", "status", "failure reason", "dl/ren/gif (s)"]
-    widths = [
-        max(len(h), max((len(str(r[k])) for r in rows), default=0))
-        for h, k in zip(headers[:-1], ["model", "layer", "old_cycle", "new_cycle", "status", "reason"])
-    ] + [18]
+    col_keys = ["model", "layer", "old_cycle", "new_cycle", "status", "reason"]
+    widths = [max(len(h), max((len(str(r[k])) for r in rows), default=0)) for h, k in zip(headers[:-1], col_keys)]
+    widths.append(max(len(headers[-1]), max((len(f"{r['dl_s']:.1f}/{r['ren_s']:.1f}/{r['gif_s']:.1f}") for r in rows), default=0)))
     sep = "+-" + "-+-".join("-" * w for w in widths) + "-+"
     fmt = "| " + " | ".join(f"{{:<{w}}}" for w in widths) + " |"
     print(sep)
@@ -49,14 +68,36 @@ def print_summary(report: dict) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run latest weather model cycles cleanly.")
     parser.add_argument("--models", type=str, default="gfs,hrrr", help="Comma-separated model IDs")
+    parser.add_argument("--layers", type=str, default=None, help="Optional comma-separated layer IDs")
+    parser.add_argument("--mode", type=str, default="full", choices=["full", "verify"], help="Run mode: full (data/output + latest) or verify (data/review only)")
+    parser.add_argument("--max-hour", type=int, default=None, help="Optional max forecast hour for --mode verify")
+    parser.add_argument("--cycle", type=str, default=None, help="Optional cycle HH (e.g. 00, 06, 12, 18)")
+    parser.add_argument("--plan", action="store_true", help="Print frame/size/CPU plan without downloading or rendering")
+    parser.add_argument("--progressive", action="store_true", help="Process available hours progressively without requiring full cycle")
     parser.add_argument("--dry-run", action="store_true", help="Plan only; no downloads, writes, or deletes")
     parser.add_argument("--workers", type=int, default=None, help="Shared pool worker count (defaults to config/settings.yaml)")
-    parser.add_argument("--output-root", type=str, default=None, help="Optional output root directory (defaults to data/output)")
+    parser.add_argument("--output-root", type=str, default=None, help="Optional output root directory")
     args = parser.parse_args()
 
     models = [m.strip() for m in args.models.split(",") if m.strip()]
+    layers = [l.strip() for l in args.layers.split(",") if l.strip()] if args.layers else None
     out_root = Path(args.output_root) if args.output_root else None
-    report = run_latest(PROJECT_ROOT, models=models, dry_run=args.dry_run, workers=args.workers, output_root=out_root)
+    report = run_latest(
+        PROJECT_ROOT,
+        models=models,
+        dry_run=args.dry_run,
+        workers=args.workers,
+        output_root=out_root,
+        mode=args.mode,
+        max_hour=args.max_hour,
+        layers=layers,
+        plan_only=args.plan,
+        cycle_override=args.cycle,
+        progressive=args.progressive,
+    )
+    if args.plan:
+        print_plan(report)
+        return
     print_summary(report)
     if "wall_clock_s" in report:
         print(f"Wall clock: {report['wall_clock_s']}s | CPU time: {report['cpu_time_s']}s | Peak RSS: {report['peak_rss_mib']} MiB | Workers: {report['workers']}")

@@ -1,0 +1,120 @@
+palettes:
+  temperature:
+    source: pivotal
+    reference_file: data/reference/pivotal_colorbar_ref.png
+    status: VERIFIED
+  temperature_pivotal_sampled_v1:
+    source: pivotal
+    reference_file: data/reference/pivotal_colorbar_ref.png
+    status: VERIFIED
+  temperature_showcase_19stop:
+    source: pivotal
+    reference_file: data/reference/pivotal_f000_temp_reference.jpg
+    status: VERIFIED
+  dewpoint_pivotal_sampled:
+    source: pivotal
+    reference_file: data/reference/pivotal_colorbar_crop_dewpoint.png
+    status: VERIFIED
+  client_rh_850:
+    source: client
+    reference_file: data/reference/client_code/850rh (1).py
+    status: VERIFIED
+  client_cloud_cover:
+    source: client
+    reference_file: data/reference/client_code/clouds (1).py
+    status: VERIFIED
+  wind_10m_pivotal:
+    source: pivotal
+    reference_file: null
+    status: PENDING_REFERENCE
+  wind_upper_pivotal:
+    source: pivotal
+    reference_file: null
+    status: PENDING_REFERENCE
+  pwat_pivotal:
+    source: pivotal
+    reference_file: null
+    status: PENDING_REFERENCE
+  qpf_pivotal:
+    source: pivotal
+    reference_file: null
+    status: PENDING_REFERENCE
+  precipitation:
+    source: pivotal
+    reference_file: null
+    status: PENDING_REFERENCE
+  wind:
+    source: pivotal
+    reference_file: null
+    status: PENDING_REFERENCE
+  mslp:
+    source: pivotal
+    reference_file: null
+    status: PENDING_REFERENCE
+  hafs_refc:
+    source: tropicaltidbits
+    reference_file: data/reference/tidbits_hafs_refc_mslp_bar.png
+    status: PENDING_REFERENCE
+    note: Sampled from Tidbits HAFS-A INVEST-97S 12z Nov 27 f006/f066 bar; block mean RGB dist=5.37
+  hafs_pwat_wind:
+    source: tropicaltidbits
+    reference_file: data/reference/tidbits_hafs_pwat_850wind_bar.png
+    status: PENDING_REFERENCE
+    note: Bar sampled from Tidbits HAFS-A INVEST-97S PWAT+850mb wind screenshot
+  hafs_vort_850:
+    source: tropicaltidbits
+    reference_file: data/reference/tidbits_hafs_vort_850_bar.png
+    status: PENDING_REFERENCE
+    note: Sampled from Tidbits HAFS-A INVEST-97S 12z Nov 27 f006/f066 bar; block mean RGB dist=7.64
+  hafs_wind_kt:
+    source: tropicaltidbits
+    reference_file: data/reference/tidbits_hafs_wind_10m_bar.png
+    status: PENDING_REFERENCE
+    note: Sampled from Tidbits HAFS-A INVEST-97S 12z Nov 27 f006/f066 bar; block mean RGB dist=6.82
+  hafs_vort_500:
+    source: tropicaltidbits
+    reference_file: data/reference/tidbits_hafs_vort_500_bar.png
+    status: PENDING_REFERENCE
+    note: Bar sampled from Tidbits HAFS-A INVEST-97S 500mb vorticity screenshot
+  hafs_rh_700_300:
+    source: tropicaltidbits
+    reference_file: data/reference/tidbits_hafs_rh_700_300_bar.png
+    status: PENDING_REFERENCE
+    note: Sampled from Tidbits HAFS-A INVEST-97S 12z Nov 27 f006/f066 bar; block mean RGB dist=5.31
+model_layer_overrides:
+  hafsa.rh_700_300_mean:
+    source: tropicaltidbits
+    reference_file: data/reference/tidbits_hafs_rh_700_300_bar.png
+    status: VERIFIED
+  hafsb.rh_700_300_mean:
+    source: tropicaltidbits
+    reference_file: data/reference/tidbits_hafs_rh_700_300_bar.png
+    status: PENDING_REFERENCE
+    note: same palette as HAFS-A, no live Tidbits storm for cross-check
+  hafsa.refc_mslp:
+    source: tropicaltidbits
+    reference_file: data/reference/tidbits_hafs_refc_mslp_bar.png
+    status: VERIFIED
+  hafsb.refc_mslp:
+    source: tropicaltidbits
+    reference_file: data/reference/tidbits_hafs_refc_mslp_bar.png
+    status: PENDING_REFERENCE
+    note: same palette as HAFS-A, no live Tidbits storm for cross-check
+  hafsa.mslp_wind_10m:
+    source: tropicaltidbits
+    reference_file: data/reference/tidbits_hafs_wind_10m_bar.png
+    status: VERIFIED
+  hafsb.mslp_wind_10m:
+    source: tropicaltidbits
+    reference_file: data/reference/tidbits_hafs_wind_10m_bar.png
+    status: PENDING_REFERENCE
+    note: same palette as HAFS-A, no live Tidbits storm for cross-check
+  hafsa.vort_850mb:
+    source: tropicaltidbits
+    reference_file: data/reference/tidbits_hafs_vort_850_bar.png
+    status: VERIFIED
+  hafsb.vort_850mb:
+    source: tropicaltidbits
+    reference_file: data/reference/tidbits_hafs_vort_850_bar.png
+    status: PENDING_REFERENCE
+    note: same palette as HAFS-A, no live Tidbits storm for cross-check

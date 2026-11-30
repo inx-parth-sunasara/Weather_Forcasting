@@ -193,21 +193,22 @@ def main():
     source_mgr = SourceManager(primary=primary_s3, fallback=fallback_nomads)
 
     # 1. Cycle Resolution & Availability Check
+    hours = CycleResolver.get_hours_for_model(gfs_cfg)
     if args.date and args.cycle:
         date_str, cycle_str = args.date, args.cycle
         resolved_src = "manual"
     else:
-        req_hour = 0 if args.early_start else 384
+        req_hour = 0 if args.early_start else (max(hours) if hours else 0)
         date_str, cycle_str, resolved_src = CycleResolver.find_latest_cycle(
             source_mgr=source_mgr,
             idx_pattern=idx_pattern,
             require_hour=req_hour,
             lookback_days=3,
+            model_cfg=gfs_cfg,
         )
 
-    hours = list(range(0, 385, 3))  # 129 frames
-    print(f"=== GFS 16-Day Pilot: {date_str} {cycle_str}z (source: {resolved_src}) ===")
-    print("Checking availability for all 129 hours (f000..f384 step 3)...")
+    print(f"=== GFS Pilot: {date_str} {cycle_str}z (source: {resolved_src}) ===")
+    print(f"Checking availability for all {len(hours)} hours (f{hours[0]:03d}..f{hours[-1]:03d})...")
     avail_report = CycleResolver.check_hours_availability(
         source_mgr=source_mgr,
         idx_pattern=idx_pattern,

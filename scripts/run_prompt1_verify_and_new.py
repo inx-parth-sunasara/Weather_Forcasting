@@ -33,9 +33,12 @@ from weather_pipeline.visualization.fast_renderer import FastTemperatureRenderer
 from weather_pipeline.visualization.contour_overlay import ContourOverlay
 from weather_pipeline.outputs.gif_generator import GifGenerator
 
+from weather_pipeline.core.config import load_config as _load_cfg
+from weather_pipeline.ingestion.cycle_resolver import CycleResolver as _CR
+
 DATE = "20261126"
 CYCLE = "06"
-HOURS = list(range(0, 49, 3))  # f000..f048 (17 frames)
+HOURS = _CR.get_hours_for_model(_load_cfg(PROJECT_ROOT / "config").models["gfs"], cycle=CYCLE)
 PROGRESS_PATH = PROJECT_ROOT / "data" / "review" / "progress.md"
 
 

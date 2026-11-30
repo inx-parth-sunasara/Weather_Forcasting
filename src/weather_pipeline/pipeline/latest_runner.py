@@ -43,17 +43,37 @@ def load_pipeline_layers(config_dir: Path) -> Dict[str, Any]:
     return raw.get("pipeline_layers", {})
 
 
-def expand_layer_hours(model: str, lcfg: Dict[str, Any]) -> List[int]:
-    """Expand forecast hour config (start/end/step or explicit values) into sorted integer list."""
+def expand_layer_hours(
+    model: str,
+    lcfg: Dict[str, Any],
+    model_cfg: Optional[Dict[str, Any]] = None,
+    cycle: Optional[str] = None,
+    layer_id: Optional[str] = None,
+    max_hour: Optional[int] = None,
+) -> List[int]:
+    """Expand forecast hour config (models.yaml + layer overrides) into sorted integer list."""
+    if model_cfg is not None:
+        return CycleResolver.get_hours_for_model(
+            model_cfg=model_cfg,
+            cycle=cycle,
+            layer_id=layer_id,
+            layer_cfg=lcfg,
+            max_hour=max_hour,
+            model_name=model,
+        )
     hcfg = (lcfg.get("hours") or {}).get(model)
     if not hcfg:
         return []
     if "values" in hcfg:
-        return sorted(int(h) for h in hcfg["values"])
-    start = int(hcfg.get("start", 0))
-    end = int(hcfg.get("end", 0))
-    step = int(hcfg.get("step", 1))
-    return list(range(start, end + 1, step))
+        hrs = sorted(int(h) for h in hcfg["values"])
+    else:
+        start = int(hcfg.get("start", 0))
+        end = int(hcfg.get("end", 0))
+        step = int(hcfg.get("step", 1))
+        hrs = list(range(start, end + 1, step))
+    if max_hour is not None:
+        hrs = [h for h in hrs if h <= int(max_hour)]
+    return hrs
 
 
 def apcp_total_ftime(h: int) -> str:
@@ -115,11 +135,23 @@ def required_queries_for_layer_hour(
     return qs
 
 
-def get_model_layer_plan(settings: Settings, pipeline_layers: Dict[str, Any], model: str) -> Tuple[List[str], Dict[str, List[int]]]:
+def get_model_layer_plan(
+    settings: Settings,
+    pipeline_layers: Dict[str, Any],
+    model: str,
+    cycle: Optional[str] = None,
+    max_hour: Optional[int] = None,
+    layers_filter: Optional[List[str]] = None,
+) -> Tuple[List[str], Dict[str, List[int]]]:
     """Return active layer IDs and required hours map per layer from config."""
     mcfg = settings.models[model]
-    active = list(mcfg.get("active_layers", []))
-    hours_by_layer = {lid: expand_layer_hours(model, pipeline_layers[lid]) for lid in active}
+    active = [lid for lid in mcfg.get("active_layers", []) if not layers_filter or lid in layers_filter]
+    hours_by_layer = {
+        lid: expand_layer_hours(
+            model, pipeline_layers[lid], model_cfg=mcfg, cycle=cycle, layer_id=lid, max_hour=max_hour
+        )
+        for lid in active
+    }
     return active, hours_by_layer
 
 
@@ -172,21 +204,17 @@ def resolve_latest_complete_cycle(
     pipeline_layers: Dict[str, Any],
     now_utc: Optional[datetime] = None,
     lookback_days: int = 2,
+    cycle_override: Optional[str] = None,
+    max_hour: Optional[int] = None,
+    progressive: bool = False,
 ) -> Tuple[str, str]:
-    """Resolve the newest cycle that has ALL required hours and fields for `model`."""
+    """Resolve the newest cycle that has ALL required hours (or f000+ in progressive mode)."""
     ref_dt = (now_utc or datetime.now(timezone.utc)) - timedelta(minutes=int(model_cfg.get("latency_minutes", 0)))
-    cycle_list = HOURLY_CYCLES if model == "hrrr" else STANDARD_CYCLES
+    if cycle_override:
+        cycle_list = [str(cycle_override).lower().rstrip("z").zfill(2)]
+    else:
+        cycle_list = HOURLY_CYCLES if model == "hrrr" else STANDARD_CYCLES
     idx_pattern = model_cfg["file_patterns"]["index"]
-
-    all_hours = sorted({h for hrs in hours_by_layer.values() for h in hrs})
-    sample_q_by_h: Dict[int, List[Dict[str, Any]]] = {}
-    for lid, hrs in hours_by_layer.items():
-        lcfg = pipeline_layers[lid]
-        for h in hrs:
-            sample_q_by_h.setdefault(h, [])
-            for q in required_queries_for_layer_hour(model, lid, lcfg, h):
-                if "__extra_hour" not in q and q not in sample_q_by_h[h]:
-                    sample_q_by_h[h].append(q)
 
     candidates: List[Tuple[str, str]] = []
     for day_offset in range(lookback_days + 1):
@@ -197,10 +225,31 @@ def resolve_latest_complete_cycle(
                 candidates.append((d_str, cyc))
 
     for d_str, cyc in candidates:
-        ok, reason = verify_cycle_complete(source_mgr, idx_pattern, d_str, cyc, all_hours, sample_q_by_h)
-        if ok:
-            return d_str, cyc
-        logger.info("%s %s_%sz incomplete/skipped: %s", model, d_str, cyc, reason)
+        cyc_hours_by_layer = {
+            lid: expand_layer_hours(
+                model, pipeline_layers[lid], model_cfg=model_cfg, cycle=cyc, layer_id=lid, max_hour=max_hour
+            )
+            for lid in hours_by_layer
+        }
+        all_hours = sorted({h for hrs in cyc_hours_by_layer.values() for h in hrs})
+        sample_q_by_h: Dict[int, List[Dict[str, Any]]] = {}
+        for lid, hrs in cyc_hours_by_layer.items():
+            lcfg = pipeline_layers[lid]
+            for h in hrs:
+                sample_q_by_h.setdefault(h, [])
+                for q in required_queries_for_layer_hour(model, lid, lcfg, h):
+                    if "__extra_hour" not in q and q not in sample_q_by_h[h]:
+                        sample_q_by_h[h].append(q)
+
+        if progressive:
+            ok_f0, _ = source_mgr.check_availability(idx_pattern.format(date=d_str, cycle=cyc, hour=all_hours[0]))
+            if ok_f0:
+                return d_str, cyc
+        else:
+            ok, reason = verify_cycle_complete(source_mgr, idx_pattern, d_str, cyc, all_hours, sample_q_by_h)
+            if ok:
+                return d_str, cyc
+            logger.info("%s %s_%sz incomplete/skipped: %s", model, d_str, cyc, reason)
 
     raise SourceUnavailableError(f"No complete cycle found for {model} in last {lookback_days} days")
 
@@ -945,6 +994,79 @@ def _resolve_storm_and_cycle_from_nomads(
     raise SourceUnavailableError(f"No complete storm+cycle found for {model} on NOMADS")
 
 
+def build_execution_plan(
+    project_root: Path,
+    models: List[str],
+    mode: str = "full",
+    max_hour: Optional[int] = None,
+    layers: Optional[List[str]] = None,
+    cycle_override: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Compute --plan report without any network calls, downloads, or renders."""
+    settings = load_config(project_root / "config")
+    pipeline_layers = load_pipeline_layers(project_root / "config")
+    eff_max_h = max_hour if mode == "verify" else None
+    plan_rows: List[Dict[str, Any]] = []
+    total_pngs = 0
+    total_dl_mb = 0.0
+    total_cpu_s = 0.0
+
+    for model in models:
+        mcfg = settings.models[model]
+        by_cyc = mcfg.get("hours_by_cycle") or {}
+        if cycle_override:
+            cyc_samples = [str(cycle_override).lower().rstrip("z").zfill(2)]
+        elif by_cyc:
+            # Show representative synoptic vs non-synoptic cycle for HRRR
+            syn = [k for k in by_cyc.keys() if k != "default_hourly"]
+            cyc_samples = [syn[0] if syn else "00", "default_hourly"] if "default_hourly" in by_cyc else [syn[0]]
+        else:
+            cyc_samples = ["all"]
+
+        for cyc_lbl in cyc_samples:
+            cyc_arg = None if cyc_lbl in ("all", "default_hourly") else cyc_lbl
+            if cyc_lbl == "default_hourly":
+                cyc_arg = "01"
+            active, hrs_map = get_model_layer_plan(
+                settings, pipeline_layers, model, cycle=cyc_arg, max_hour=eff_max_h, layers_filter=layers
+            )
+            pngs_cyc = sum(len(v) for v in hrs_map.values())
+            mb_per_f = 1.6 if model == "hrrr" else (0.25 if model.startswith("hafs") else 0.7)
+            cpu_per_f = 1.0 if model.startswith("hafs") else 1.51
+            dl_mb = round(pngs_cyc * mb_per_f, 1)
+            cpu_s = round(pngs_cyc * cpu_per_f, 1)
+            if cyc_lbl == "default_hourly":
+                cyc_type_str = "hourly (non-synoptic)"
+            elif cyc_arg and by_cyc:
+                cyc_type_str = f"synoptic ({cyc_lbl}z)"
+            else:
+                cyc_type_str = "all cycles"
+            plan_rows.append({
+                "model": model,
+                "cycle_type": cyc_type_str,
+                "layers": len(active),
+                "frames_per_layer": {lid: len(hrs) for lid, hrs in hrs_map.items()},
+                "total_pngs": pngs_cyc,
+                "est_dl_mb": dl_mb,
+                "est_cpu_s": cpu_s,
+            })
+            # Count primary cycle once per model in totals
+            if cyc_lbl == cyc_samples[0]:
+                total_pngs += pngs_cyc
+                total_dl_mb += dl_mb
+                total_cpu_s += cpu_s
+
+    return {
+        "plan_only": True,
+        "mode": mode,
+        "max_hour": eff_max_h,
+        "rows": plan_rows,
+        "total_pngs": total_pngs,
+        "est_dl_mb": round(total_dl_mb, 1),
+        "est_cpu_s": round(total_cpu_s, 1),
+    }
+
+
 def run_latest(
     project_root: Path,
     models: List[str],
@@ -956,13 +1078,34 @@ def run_latest(
     value_qc_all_frames: bool = False,
     storm_overrides: Optional[Dict[str, str]] = None,
     in_process: bool = False,
+    mode: str = "full",
+    max_hour: Optional[int] = None,
+    layers: Optional[List[str]] = None,
+    plan_only: bool = False,
+    cycle_override: Optional[str] = None,
+    progressive: bool = False,
 ) -> Dict[str, Any]:
-    """Execute dry-run plan or real latest-cycle parallel pipeline across all models and layers."""
+    """Execute --plan, dry-run, verify mode, or full latest-cycle parallel pipeline."""
+    if plan_only:
+        return build_execution_plan(
+            project_root=project_root,
+            models=models,
+            mode=mode,
+            max_hour=max_hour,
+            layers=layers,
+            cycle_override=cycle_override,
+        )
+
     import resource
     from concurrent.futures import ProcessPoolExecutor, FIRST_COMPLETED, wait
 
     t_wall0 = time.perf_counter()
     ot0 = os.times()
+
+    if mode not in ("full", "verify"):
+        raise ValueError(f"Unsupported mode: {mode!r} (expected 'full' or 'verify')")
+    update_pointers = (mode == "full")
+    eff_max_hour = max_hour if mode == "verify" else None
 
     lock_path = project_root / "data" / "cache" / ".run_latest.lock"
     lock_path.parent.mkdir(parents=True, exist_ok=True)
@@ -975,7 +1118,12 @@ def run_latest(
     try:
         settings = load_config(project_root / "config")
         pipeline_layers = load_pipeline_layers(project_root / "config")
-        eff_output_root = Path(output_root) if output_root is not None else (project_root / "data" / "output")
+        if output_root is not None:
+            eff_output_root = Path(output_root)
+        elif mode == "verify":
+            eff_output_root = project_root / "data" / "review"
+        else:
+            eff_output_root = project_root / "data" / "output"
         raw_dir = Path(raw_cache_dir) if raw_cache_dir is not None else (project_root / "data" / "raw")
 
         pcfg = settings.app.get("pipeline", {})
@@ -1008,7 +1156,9 @@ def run_latest(
                 region = mcfg.get("default_region", settings.branding.get("default_region", "CONUS_mercator"))
                 reg_cfg = settings.regions[region]
                 model_display = mcfg.get("name", model.upper())
-                active_layers, hours_by_layer = get_model_layer_plan(settings, pipeline_layers, model)
+                active_layers, hours_by_layer = get_model_layer_plan(
+                    settings, pipeline_layers, model, cycle=cycle_override, max_hour=eff_max_hour, layers_filter=layers
+                )
 
                 src_cfg_prim = mcfg["sources"]["primary"]
                 src_cfg_fb = mcfg["sources"].get("fallback")
@@ -1050,7 +1200,12 @@ def run_latest(
                     date_str, cycle_str = resolve_latest_complete_cycle(
                         model=model, model_cfg=mcfg, source_mgr=source_mgr,
                         hours_by_layer=hours_by_layer, pipeline_layers=pipeline_layers, now_utc=now_utc,
+                        cycle_override=cycle_override, max_hour=eff_max_hour, progressive=progressive,
                     )
+                # Re-expand hours using the resolved cycle (e.g. HRRR 00/06/12/18z -> f48 vs hourly -> f18)
+                active_layers, hours_by_layer = get_model_layer_plan(
+                    settings, pipeline_layers, model, cycle=cycle_str, max_hour=eff_max_hour, layers_filter=layers
+                )
                 run_id = f"{date_str}_{cycle_str}z"
 
                 pending_layers: List[str] = []
@@ -1058,7 +1213,7 @@ def run_latest(
                     hrs = hours_by_layer[lid]
                     old_cyc = read_old_latest_cycle(eff_output_root, model, lid, region)
                     if is_cycle_already_passed(eff_output_root, model, lid, region, run_id, len(hrs)):
-                        if old_cyc == "none" or run_id > old_cyc:
+                        if update_pointers and (old_cyc == "none" or run_id > old_cyc):
                             if not dry_run:
                                 sdir = eff_output_root / model / lid / region / "single" / run_id
                                 mdata = json.loads((sdir / "manifest.json").read_text())
@@ -1105,7 +1260,14 @@ def run_latest(
                     gdir.mkdir(parents=True, exist_ok=True)
 
                     frame_deps: Dict[int, List[int]] = {}
+                    frames_done_pre: Dict[int, Path] = {}
+                    frames_sub_pre: set[int] = set()
                     for h in hrs:
+                        existing_png = sdir / f"f{h:03d}.png"
+                        if existing_png.exists() and validate_single_frame(existing_png):
+                            frames_done_pre[h] = existing_png
+                            frames_sub_pre.add(h)
+                            continue
                         deps = _required_hours_for_frame(model, lcfg, h)
                         frame_deps[h] = deps
                         for dh in deps:
@@ -1155,8 +1317,8 @@ def run_latest(
                         "frame_deps": frame_deps,
                         "vqc_deps": vqc_deps,
                         "seg_specs": seg_specs,
-                        "frames_submitted": set(),
-                        "frames_done": {},       # h -> Path
+                        "frames_submitted": frames_sub_pre,
+                        "frames_done": frames_done_pre,       # h -> Path
                         "grid_bounds_by_hour": {},
                         "vqc_submitted": False,
                         "vqc_result": None,
@@ -1296,11 +1458,15 @@ def run_latest(
                     "segments": segments_meta,
                 }
             }
-            advanced = update_pointers_if_valid(
-                eff_output_root, model_name, lid, st["region"], st["run_id"],
-                [f.name for f in frames], gif_names, manifest, all_qc_passed,
-            )
-            status_str = "UPDATED" if advanced else ("QC_FAILED" if not all_qc_passed else "KEPT_NEWER")
+            if update_pointers:
+                advanced = update_pointers_if_valid(
+                    eff_output_root, model_name, lid, st["region"], st["run_id"],
+                    [f.name for f in frames], gif_names, manifest, all_qc_passed,
+                )
+                status_str = "UPDATED" if advanced else ("QC_FAILED" if not all_qc_passed else "KEPT_NEWER")
+            else:
+                (st["sdir"] / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+                status_str = "VERIFIED (review)" if all_qc_passed else "QC_FAILED"
             results.append({
                 "model": model_name, "layer": lid, "old_cycle": st["old_cycle"], "new_cycle": st["run_id"],
                 "status": status_str, "reason": "" if all_qc_passed else "QC failed",

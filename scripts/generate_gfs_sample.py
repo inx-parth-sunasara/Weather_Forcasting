@@ -42,8 +42,8 @@ def parse_args():
         "--hours",
         type=str,
         nargs="+",
-        default=["0-48"],
-        help="Forecast hours: range '0-48' or space-separated list '0 6 18'",
+        default=None,
+        help="Forecast hours: range '0-384' or space-separated list (defaults to config/models.yaml)",
     )
     parser.add_argument("--step", type=int, default=3, help="Step in hours when a range is specified (default: 3)")
     parser.add_argument("--workers", type=int, default=4, help="Number of parallel workers (default: 4)")
@@ -60,8 +60,11 @@ def parse_args():
     return parser.parse_args()
 
 
-def resolve_hours_list(raw_hours: list[str], step: int) -> list[int]:
-    """Parse range '0-48' or list of integers into sorted unique int list."""
+def resolve_hours_list(raw_hours: list[str] | None, step: int) -> list[int]:
+    """Parse range or list of integers, or read GFS default from config/models.yaml."""
+    if not raw_hours:
+        from weather_pipeline.ingestion.cycle_resolver import CycleResolver
+        return CycleResolver.get_hours_for_model(load_config(PROJECT_ROOT / "config").models["gfs"])
     if len(raw_hours) == 1 and "-" in raw_hours[0]:
         parts = raw_hours[0].split("-")
         start, end = int(parts[0]), int(parts[1])

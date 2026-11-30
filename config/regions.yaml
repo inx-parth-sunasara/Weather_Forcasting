@@ -189,6 +189,9 @@ regions:
     name: "HAFS Moving Storm Nest (Dynamic File Grid)"
     dynamic_bounds_from_grid: true
     wrap_lon_360: true
+    storm_box_width_deg: 8.0
+    storm_box_height_deg: 6.0
+    show_hl_markers: false
     bounds:
       lon_min: -100.0
       lon_max: -80.0
@@ -198,14 +201,14 @@ regions:
       type: "Mercator"
       central_longitude: 0.0
     figure:
-      figsize: [14.0, 10.6]
-      dpi: 150
-      axes: [0.035, 0.065, 0.93, 0.86]
+      figsize: [14.0, 10.5]
+      dpi: 100
+      axes: [0.05, 0.06, 0.82, 0.82]
     graticule:
       enabled: true
-      interval_deg_lon: 4
-      interval_deg_lat: 4
+      interval_deg_lon: 1
+      interval_deg_lat: 1
       color: "gray"
-      width: 0.4
+      width: 0.45
       style: "dotted"
-      alpha: 0.5
+      alpha: 0.6

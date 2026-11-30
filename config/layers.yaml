@@ -1,337 +1,807 @@
 layers:
   temperature_2m:
-    name: "2 M TEMPERATURE"
-    display_unit: "°F"
+    name: 2 M TEMPERATURE
+    display_unit: °F
     grib_variable:
       gfs:
-        var: "TMP"
-        level: "2 m above ground"
-        tag: "TMP"
+        var: TMP
+        level: 2 m above ground
+        tag: TMP
       hrrr:
-        var: "TMP"
-        level: "2 m above ground"
-        tag: "TMP"
-    colortable: "temperature"
+        var: TMP
+        level: 2 m above ground
+        tag: TMP
+    colortable: temperature
     has_f000: true
-
   precipitation_6h:
-    name: "6-HOUR PRECIPITATION AND MSLP"
-    display_unit: "IN"
-    has_f000: false # APCP does not exist at forecast hour 0
+    name: 6-HOUR PRECIPITATION AND MSLP
+    display_unit: IN
+    has_f000: false
     grib_variable:
       gfs:
         apcp:
-          var: "APCP"
-          level: "surface"
-          tag: "APCP"
-          # ftime pattern matched dynamically e.g. "6-12 hour acc fcst"
+          var: APCP
+          level: surface
+          tag: APCP
         mslp:
-          var: "PRMSL"
-          level: "mean sea level"
-          tag: "PRMSL"
+          var: PRMSL
+          level: mean sea level
+          tag: PRMSL
       hrrr:
         apcp:
-          var: "APCP"
-          level: "surface"
-          tag: "APCP"
+          var: APCP
+          level: surface
+          tag: APCP
         mslp:
-          var: "MSLMA"
-          level: "mean sea level"
-          tag: "MSLMA"
-    colortable: "precipitation"
-
+          var: MSLMA
+          level: mean sea level
+          tag: MSLMA
+    colortable: precipitation
   wind_10m:
-    name: "10 M WIND SPEED AND MSLP"
-    display_unit: "KT"
+    name: 10 M WIND SPEED AND MSLP
+    display_unit: KT
     has_f000: true
     grib_variable:
       gfs:
         u_wind:
-          var: "UGRD"
-          level: "10 m above ground"
-          tag: "UGRD"
+          var: UGRD
+          level: 10 m above ground
+          tag: UGRD
         v_wind:
-          var: "VGRD"
-          level: "10 m above ground"
-          tag: "VGRD"
+          var: VGRD
+          level: 10 m above ground
+          tag: VGRD
         mslp:
-          var: "PRMSL"
-          level: "mean sea level"
-          tag: "PRMSL"
+          var: PRMSL
+          level: mean sea level
+          tag: PRMSL
       hrrr:
         u_wind:
-          var: "UGRD"
-          level: "10 m above ground"
-          tag: "UGRD"
+          var: UGRD
+          level: 10 m above ground
+          tag: UGRD
         v_wind:
-          var: "VGRD"
-          level: "10 m above ground"
-          tag: "VGRD"
+          var: VGRD
+          level: 10 m above ground
+          tag: VGRD
         mslp:
-          var: "MSLMA"
-          level: "mean sea level"
-          tag: "MSLMA"
-    colortable: "wind"
-
+          var: MSLMA
+          level: mean sea level
+          tag: MSLMA
+    colortable: wind
   dewpoint_2m:
-    name: "2 M DEW POINT"
-    display_unit: "degF"
+    name: 2 M DEW POINT
+    display_unit: degF
     has_f000: true
     grib_variable:
       gfs:
-        var: "DPT"
-        level: "2 m above ground"
-        tag: "DPT"
+        var: DPT
+        level: 2 m above ground
+        tag: DPT
       hrrr:
-        var: "DPT"
-        level: "2 m above ground"
-        tag: "DPT"
-    colortable: "dewpoint_pivotal_sampled"
-
+        var: DPT
+        level: 2 m above ground
+        tag: DPT
+    colortable: dewpoint_pivotal_sampled
 pipeline_layers:
   temperature_2m:
-    kind: "temp_f"
-    var: "TMP"
-    level: "2 m above ground"
-    colortable: "temperature"
-    title: "{model_display} 2M TEMPERATURE [°F]"
-    cbar_ticks: [-30, -20, -10, 0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120]
-    cbar_label: "°F"
+    kind: temp_f
+    var: TMP
+    level: 2 m above ground
+    colortable: temperature
+    title: '{model_display} 2M TEMPERATURE [°F]'
+    cbar_ticks:
+    - -30
+    - -20
+    - -10
+    - 0
+    - 10
+    - 20
+    - 30
+    - 40
+    - 50
+    - 60
+    - 70
+    - 80
+    - 90
+    - 100
+    - 110
+    - 120
+    cbar_label: °F
     under_white: false
     show_station_numbers: true
     hours:
-      gfs: { start: 0, end: 384, step: 3, segmented: true }
-      hrrr: { start: 0, end: 18, step: 1 }
-
+      gfs:
+        start: 0
+        end: 384
+        step: 3
+        segmented: true
+      hrrr:
+        start: 0
+        end: 18
+        step: 1
   dewpoint_2m:
-    kind: "temp_f"
-    var: "DPT"
-    level: "2 m above ground"
-    colortable: "dewpoint_pivotal_sampled"
-    title: "{model_display} 2M DEW POINT [°F]"
-    cbar_ticks: [-20, -10, 0, 10, 20, 30, 40, 50, 60, 70, 80]
-    cbar_label: "°F"
+    kind: temp_f
+    var: DPT
+    level: 2 m above ground
+    colortable: dewpoint_pivotal_sampled
+    title: '{model_display} 2M DEW POINT [°F]'
+    cbar_ticks:
+    - -20
+    - -10
+    - 0
+    - 10
+    - 20
+    - 30
+    - 40
+    - 50
+    - 60
+    - 70
+    - 80
+    cbar_label: °F
     under_white: false
     show_station_numbers: true
     hours:
-      gfs: { start: 0, end: 384, step: 3, segmented: true }
-      hrrr: { start: 0, end: 18, step: 1 }
-
+      gfs:
+        start: 0
+        end: 384
+        step: 3
+        segmented: true
+      hrrr:
+        start: 0
+        end: 18
+        step: 1
   wind_10m_mslp:
-    kind: "wind_mslp"
-    u_var: "UGRD"
-    v_var: "VGRD"
-    level: "10 m above ground"
-    mslp_var: { gfs: "PRMSL", hrrr: "MSLMA" }
-    mslp_level: "mean sea level"
-    colortable: "wind_10m_pivotal"
-    title: "{model_display} MSLP [mb] & 10M WIND [kt]"
-    cbar_ticks: [10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60]
-    cbar_label: "kt"
+    kind: wind_mslp
+    u_var: UGRD
+    v_var: VGRD
+    level: 10 m above ground
+    mslp_var:
+      gfs: PRMSL
+      hrrr: MSLMA
+    mslp_level: mean sea level
+    colortable: wind_10m_pivotal
+    title: '{model_display} MSLP [mb] & 10M WIND [kt]'
+    cbar_ticks:
+    - 10
+    - 15
+    - 20
+    - 25
+    - 30
+    - 35
+    - 40
+    - 45
+    - 50
+    - 55
+    - 60
+    cbar_label: kt
     under_white: true
     draw_hl: true
-    barb_step: { gfs: 12, hrrr: 50 }
-    smooth_sigma: { gfs: 1.8, hrrr: 6.0 }
+    barb_step:
+      gfs: 12
+      hrrr: 50
+    smooth_sigma:
+      gfs: 1.8
+      hrrr: 6.0
     hours:
-      gfs: { start: 0, end: 48, step: 3 }
-      hrrr: { start: 0, end: 18, step: 1 }
-
+      gfs:
+        start: 0
+        end: 48
+        step: 3
+      hrrr:
+        start: 0
+        end: 18
+        step: 1
   rh_850mb:
-    kind: "percent"
-    var: "RH"
-    level: "850 mb"
-    colortable: "client_rh_850"
-    title: "{model_display} 850 MB RELATIVE HUMIDITY [%]"
-    cbar_ticks: [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
-    cbar_label: "%"
+    kind: percent
+    var: RH
+    level: 850 mb
+    colortable: client_rh_850
+    title: '{model_display} 850 MB RELATIVE HUMIDITY [%]'
+    cbar_ticks:
+    - 0
+    - 10
+    - 20
+    - 30
+    - 40
+    - 50
+    - 60
+    - 70
+    - 80
+    - 90
+    - 100
+    cbar_label: '%'
     under_white: false
     hours:
-      gfs: { start: 0, end: 48, step: 3 }
-
+      gfs:
+        start: 0
+        end: 48
+        step: 3
   rh_700mb:
-    kind: "percent"
-    var: "RH"
-    level: "700 mb"
-    colortable: "client_rh_850"
-    title: "{model_display} 700 MB RELATIVE HUMIDITY [%]"
-    cbar_ticks: [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
-    cbar_label: "%"
+    kind: percent
+    var: RH
+    level: 700 mb
+    colortable: client_rh_850
+    title: '{model_display} 700 MB RELATIVE HUMIDITY [%]'
+    cbar_ticks:
+    - 0
+    - 10
+    - 20
+    - 30
+    - 40
+    - 50
+    - 60
+    - 70
+    - 80
+    - 90
+    - 100
+    cbar_label: '%'
     under_white: false
     hours:
-      gfs: { start: 0, end: 48, step: 3 }
-
+      gfs:
+        start: 0
+        end: 48
+        step: 3
   rh_500mb:
-    kind: "percent"
-    var: "RH"
-    level: "500 mb"
-    colortable: "client_rh_850"
-    title: "{model_display} 500 MB RELATIVE HUMIDITY [%]"
-    cbar_ticks: [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
-    cbar_label: "%"
+    kind: percent
+    var: RH
+    level: 500 mb
+    colortable: client_rh_850
+    title: '{model_display} 500 MB RELATIVE HUMIDITY [%]'
+    cbar_ticks:
+    - 0
+    - 10
+    - 20
+    - 30
+    - 40
+    - 50
+    - 60
+    - 70
+    - 80
+    - 90
+    - 100
+    cbar_label: '%'
     under_white: false
     hours:
-      gfs: { start: 0, end: 48, step: 3 }
-
+      gfs:
+        start: 0
+        end: 48
+        step: 3
   rh_700_300_mean:
-    kind: "rh_mean"
-    levels: ["700 mb", "500 mb", "400 mb", "300 mb"]
-    colortable: "client_rh_850"
-    title: "{model_display} 700-300 MB MEAN RH [%]"
-    cbar_ticks: [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
-    cbar_label: "%"
+    kind: rh_mean
+    levels:
+    - 700 mb
+    - 500 mb
+    - 400 mb
+    - 300 mb
+    colortable: client_rh_850
+    model_colortables:
+      hafsa: hafs_rh_700_300
+      hafsb: hafs_rh_700_300
+    title: '{model_display} 700-300 MB MEAN RH [%]'
+    cbar_ticks:
+    - 0
+    - 10
+    - 20
+    - 30
+    - 40
+    - 50
+    - 60
+    - 70
+    - 80
+    - 90
+    - 100
+    cbar_label: '%'
     under_white: false
+    overlays:
+    - mslp_contours
+    - wind_barbs
+    contours:
+      var: PRMSL
+      unit: mb
+      interval: 2
+    barbs:
+      levels:
+      - 700 mb
+      - 500 mb
+      - 400 mb
+      - 300 mb
+      mode: mean
+      target_count: 18
+      length: 4.8
+      linewidth: 0.5
+      color: '#1a1a1a'
+    header_stats: false
     hours:
-      gfs: { start: 0, end: 48, step: 3 }
-      hafsa: { start: 0, end: 24, step: 3 }
-      hafsb: { start: 0, end: 24, step: 3 }
-
+      gfs:
+        start: 0
+        end: 48
+        step: 3
+      hafsa:
+        start: 0
+        end: 24
+        step: 3
+      hafsb:
+        start: 0
+        end: 24
+        step: 3
   cloud_cover_total:
-    kind: "percent"
-    var: "TCDC"
-    level: "entire atmosphere"
-    colortable: "client_cloud_cover"
-    title: "{model_display} TOTAL CLOUD COVER [%]"
-    cbar_ticks: [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
-    cbar_label: "%"
+    kind: percent
+    var: TCDC
+    level: entire atmosphere
+    colortable: client_cloud_cover
+    title: '{model_display} TOTAL CLOUD COVER [%]'
+    cbar_ticks:
+    - 0
+    - 10
+    - 20
+    - 30
+    - 40
+    - 50
+    - 60
+    - 70
+    - 80
+    - 90
+    - 100
+    cbar_label: '%'
     under_white: false
     hours:
-      gfs: { start: 0, end: 48, step: 3 }
-
+      gfs:
+        start: 0
+        end: 48
+        step: 3
   wind_200mb:
-    kind: "upper_wind"
-    level: "200 mb"
-    colortable: "wind_upper_pivotal"
-    title: "{model_display} 200 MB HEIGHT [dam] & WIND [kt]"
-    cbar_ticks: [50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170]
-    cbar_label: "kt"
+    kind: upper_wind
+    level: 200 mb
+    colortable: wind_upper_pivotal
+    title: '{model_display} 200 MB HEIGHT [dam] & WIND [kt]'
+    cbar_ticks:
+    - 50
+    - 60
+    - 70
+    - 80
+    - 90
+    - 100
+    - 110
+    - 120
+    - 130
+    - 140
+    - 150
+    - 160
+    - 170
+    cbar_label: kt
     under_white: true
     height_interval: 12.0
     barb_step: 12
     hours:
-      gfs: { start: 0, end: 48, step: 3 }
-
+      gfs:
+        start: 0
+        end: 48
+        step: 3
   wind_300mb:
-    kind: "upper_wind"
-    level: "300 mb"
-    colortable: "wind_upper_pivotal"
-    title: "{model_display} 300 MB HEIGHT [dam] & WIND [kt]"
-    cbar_ticks: [50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170]
-    cbar_label: "kt"
+    kind: upper_wind
+    level: 300 mb
+    colortable: wind_upper_pivotal
+    title: '{model_display} 300 MB HEIGHT [dam] & WIND [kt]'
+    cbar_ticks:
+    - 50
+    - 60
+    - 70
+    - 80
+    - 90
+    - 100
+    - 110
+    - 120
+    - 130
+    - 140
+    - 150
+    - 160
+    - 170
+    cbar_label: kt
     under_white: true
     height_interval: 12.0
     barb_step: 12
     hours:
-      gfs: { start: 0, end: 48, step: 3 }
-
+      gfs:
+        start: 0
+        end: 48
+        step: 3
   pwat:
-    kind: "pwat_mslp"
-    var: "PWAT"
-    level: "entire atmosphere (considered as a single layer)"
-    mslp_var: { gfs: "PRMSL", hrrr: "MSLMA" }
-    mslp_level: "mean sea level"
-    colortable: "pwat_pivotal"
-    title: "{model_display} PRECIPITABLE WATER [in] & MSLP [mb]"
-    cbar_ticks: [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 2.75, 3.0]
-    cbar_label: "in"
+    kind: pwat_mslp
+    var: PWAT
+    level: entire atmosphere (considered as a single layer)
+    mslp_var:
+      gfs: PRMSL
+      hrrr: MSLMA
+    mslp_level: mean sea level
+    colortable: pwat_pivotal
+    title: '{model_display} PRECIPITABLE WATER [in] & MSLP [mb]'
+    cbar_ticks:
+    - 0.25
+    - 0.5
+    - 0.75
+    - 1.0
+    - 1.25
+    - 1.5
+    - 1.75
+    - 2.0
+    - 2.25
+    - 2.5
+    - 2.75
+    - 3.0
+    cbar_label: in
     under_white: false
-    smooth_sigma: { gfs: 1.8, hrrr: 6.0 }
+    smooth_sigma:
+      gfs: 1.8
+      hrrr: 6.0
     hours:
-      gfs: { start: 0, end: 48, step: 3 }
-      hrrr: { start: 0, end: 18, step: 1 }
-
+      gfs:
+        start: 0
+        end: 48
+        step: 3
+      hrrr:
+        start: 0
+        end: 18
+        step: 1
   precip_total:
-    kind: "qpf_total"
-    colortable: "qpf_pivotal"
-    title: "{model_display} TOTAL PRECIPITATION [in]"
-    cbar_ticks: [0.01, 0.1, 0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 10.0, 15.0]
-    cbar_label: "in"
+    kind: qpf_total
+    colortable: qpf_pivotal
+    title: '{model_display} TOTAL PRECIPITATION [in]'
+    cbar_ticks:
+    - 0.01
+    - 0.1
+    - 0.25
+    - 0.5
+    - 1.0
+    - 1.5
+    - 2.0
+    - 3.0
+    - 4.0
+    - 6.0
+    - 8.0
+    - 10.0
+    - 15.0
+    cbar_label: in
     under_white: true
     allow_uniform_f000: true
     hours:
-      gfs: { start: 0, end: 48, step: 3 }
-
+      gfs:
+        start: 0
+        end: 48
+        step: 3
   precip_1h:
-    kind: "qpf_step_1h"
-    colortable: "qpf_pivotal"
-    title: "{model_display} 1-H PRECIPITATION [in]"
-    cbar_ticks: [0.01, 0.1, 0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 10.0, 15.0]
-    cbar_label: "in"
+    kind: qpf_step_1h
+    colortable: qpf_pivotal
+    title: '{model_display} 1-H PRECIPITATION [in]'
+    cbar_ticks:
+    - 0.01
+    - 0.1
+    - 0.25
+    - 0.5
+    - 1.0
+    - 1.5
+    - 2.0
+    - 3.0
+    - 4.0
+    - 6.0
+    - 8.0
+    - 10.0
+    - 15.0
+    cbar_label: in
     under_white: true
     hours:
-      hrrr: { start: 1, end: 18, step: 1 }
-
+      hrrr:
+        start: 1
+        end: 18
+        step: 1
   precip_3h:
-    kind: "qpf_window"
+    kind: qpf_window
     window_hours: 3
-    colortable: "qpf_pivotal"
-    title: "{model_display} 3-H PRECIPITATION [in]"
-    cbar_ticks: [0.01, 0.1, 0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 10.0, 15.0]
-    cbar_label: "in"
+    colortable: qpf_pivotal
+    title: '{model_display} 3-H PRECIPITATION [in]'
+    cbar_ticks:
+    - 0.01
+    - 0.1
+    - 0.25
+    - 0.5
+    - 1.0
+    - 1.5
+    - 2.0
+    - 3.0
+    - 4.0
+    - 6.0
+    - 8.0
+    - 10.0
+    - 15.0
+    cbar_label: in
     under_white: true
     hours:
-      gfs: { start: 3, end: 48, step: 3 }
-
+      gfs:
+        start: 3
+        end: 48
+        step: 3
   precip_6h:
-    kind: "qpf_window"
+    kind: qpf_window
     window_hours: 6
-    colortable: "qpf_pivotal"
-    title: "{model_display} 6-H PRECIPITATION [in]"
-    cbar_ticks: [0.01, 0.1, 0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 10.0, 15.0]
-    cbar_label: "in"
+    colortable: qpf_pivotal
+    title: '{model_display} 6-H PRECIPITATION [in]'
+    cbar_ticks:
+    - 0.01
+    - 0.1
+    - 0.25
+    - 0.5
+    - 1.0
+    - 1.5
+    - 2.0
+    - 3.0
+    - 4.0
+    - 6.0
+    - 8.0
+    - 10.0
+    - 15.0
+    cbar_label: in
     under_white: true
     hours:
-      gfs: { start: 6, end: 48, step: 3 }
-
+      gfs:
+        start: 6
+        end: 48
+        step: 3
   precip_12h:
-    kind: "qpf_window"
+    kind: qpf_window
     window_hours: 12
-    colortable: "qpf_pivotal"
-    title: "{model_display} 12-H PRECIPITATION [in]"
-    cbar_ticks: [0.01, 0.1, 0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 10.0, 15.0]
-    cbar_label: "in"
+    colortable: qpf_pivotal
+    title: '{model_display} 12-H PRECIPITATION [in]'
+    cbar_ticks:
+    - 0.01
+    - 0.1
+    - 0.25
+    - 0.5
+    - 1.0
+    - 1.5
+    - 2.0
+    - 3.0
+    - 4.0
+    - 6.0
+    - 8.0
+    - 10.0
+    - 15.0
+    cbar_label: in
     under_white: true
     hours:
-      gfs: { start: 12, end: 48, step: 3 }
-
+      gfs:
+        start: 12
+        end: 48
+        step: 3
   precip_24h:
-    kind: "qpf_window"
+    kind: qpf_window
     window_hours: 24
-    colortable: "qpf_pivotal"
-    title: "{model_display} 24-H PRECIPITATION [in]"
-    cbar_ticks: [0.01, 0.1, 0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 10.0, 15.0]
-    cbar_label: "in"
+    colortable: qpf_pivotal
+    title: '{model_display} 24-H PRECIPITATION [in]'
+    cbar_ticks:
+    - 0.01
+    - 0.1
+    - 0.25
+    - 0.5
+    - 1.0
+    - 1.5
+    - 2.0
+    - 3.0
+    - 4.0
+    - 6.0
+    - 8.0
+    - 10.0
+    - 15.0
+    cbar_label: in
     under_white: true
     hours:
-      gfs: { start: 24, end: 48, step: 3 }
-
+      gfs:
+        start: 24
+        end: 48
+        step: 3
   precip_48h:
-    kind: "qpf_window"
+    kind: qpf_window
     window_hours: 48
-    colortable: "qpf_pivotal"
-    title: "{model_display} 48-H PRECIPITATION [in]"
-    cbar_ticks: [0.01, 0.1, 0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 10.0, 15.0]
-    cbar_label: "in"
+    colortable: qpf_pivotal
+    title: '{model_display} 48-H PRECIPITATION [in]'
+    cbar_ticks:
+    - 0.01
+    - 0.1
+    - 0.25
+    - 0.5
+    - 1.0
+    - 1.5
+    - 2.0
+    - 3.0
+    - 4.0
+    - 6.0
+    - 8.0
+    - 10.0
+    - 15.0
+    cbar_label: in
     under_white: true
     hours:
-      gfs: { values: [48] }
-
+      gfs:
+        values:
+        - 48
   precip_120h:
-    kind: "qpf_window"
+    kind: qpf_window
     window_hours: 120
-    colortable: "qpf_pivotal"
-    title: "{model_display} 120-H PRECIPITATION [in]"
-    cbar_ticks: [0.01, 0.1, 0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 10.0, 15.0]
-    cbar_label: "in"
+    colortable: qpf_pivotal
+    title: '{model_display} 120-H PRECIPITATION [in]'
+    cbar_ticks:
+    - 0.01
+    - 0.1
+    - 0.25
+    - 0.5
+    - 1.0
+    - 1.5
+    - 2.0
+    - 3.0
+    - 4.0
+    - 6.0
+    - 8.0
+    - 10.0
+    - 15.0
+    cbar_label: in
     under_white: true
     hours:
-      gfs: { values: [120] }
-
+      gfs:
+        values:
+        - 120
   heat_index:
-    kind: "heat_index"
-    colortable: "temperature"
-    title: "{model_display} 2M HEAT INDEX [°F]"
-    cbar_ticks: [-30, -20, -10, 0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120]
-    cbar_label: "°F"
+    kind: heat_index
+    colortable: temperature
+    title: '{model_display} 2M HEAT INDEX [°F]'
+    cbar_ticks:
+    - -30
+    - -20
+    - -10
+    - 0
+    - 10
+    - 20
+    - 30
+    - 40
+    - 50
+    - 60
+    - 70
+    - 80
+    - 90
+    - 100
+    - 110
+    - 120
+    cbar_label: °F
     under_white: false
     hours:
-      gfs: { start: 0, end: 48, step: 3 }
+      gfs:
+        start: 0
+        end: 48
+        step: 3
+  refc_mslp:
+    kind: refc_mslp
+    colortable: hafs_refc
+    title: '{model_display} COMPOSITE REFLECTIVITY [dBZ] + MSLP'
+    cbar_ticks:
+    - 10
+    - 15
+    - 20
+    - 25
+    - 30
+    - 35
+    - 40
+    - 45
+    - 50
+    - 55
+    - 60
+    cbar_label: dBZ
+    under_white: true
+    overlays:
+    - mslp_contours
+    contours:
+      var: PRMSL
+      unit: mb
+      interval: 2
+    barbs: null
+    header_stats: false
+    hours:
+      hafsa:
+        start: 0
+        end: 24
+        step: 3
+      hafsb:
+        start: 0
+        end: 24
+        step: 3
+  mslp_wind_10m:
+    kind: mslp_wind_10m
+    colortable: hafs_wind_kt
+    title: '{model_display} MSLP [mb] + 10 m WIND [kt]'
+    cbar_ticks:
+    - 7
+    - 16
+    - 25
+    - 34
+    - 40
+    - 46
+    - 52
+    - 58
+    - 64
+    - 80
+    - 96
+    - 110
+    - 125
+    - 140
+    - 155
+    cbar_label: kt
+    under_white: true
+    overlays:
+    - mslp_contours
+    - wind_barbs
+    contours:
+      var: PRMSL
+      unit: mb
+      interval: 2
+    barbs:
+      levels:
+      - 10 m above ground
+      mode: single
+      target_count: 18
+      length: 4.8
+      linewidth: 0.5
+      color: '#1a1a1a'
+    header_stats: true
+    hours:
+      hafsa:
+        start: 0
+        end: 24
+        step: 3
+      hafsb:
+        start: 0
+        end: 24
+        step: 3
+  vort_850mb:
+    kind: vort
+    var: ABSV
+    level: 850 mb
+    colortable: hafs_vort_850
+    title: '{model_display} 850 MB VORTICITY [×10⁻⁵ s⁻¹]'
+    cbar_ticks:
+    - 12
+    - 27
+    - 42
+    - 57
+    - 72
+    - 87
+    - 130
+    - 180
+    - 230
+    - 280
+    cbar_label: ×10⁻⁵ s⁻¹
+    scale_factor: 100000.0
+    under_white: true
+    overlays:
+    - hgt_850_contours
+    - wind_barbs
+    contours:
+      var: HGT
+      level: 850 mb
+      unit: dam
+      scale: 0.1
+      interval: 2
+    barbs:
+      levels:
+      - 850 mb
+      mode: single
+      target_count: 18
+      length: 4.8
+      linewidth: 0.5
+      color: '#1a1a1a'
+    header_stats: false
+    hours:
+      hafsa:
+        start: 0
+        end: 24
+        step: 3
+      hafsb:
+        start: 0
+        end: 24
+        step: 3

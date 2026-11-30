@@ -34,7 +34,8 @@ from weather_pipeline.visualization.contour_overlay import ContourOverlay
 from weather_pipeline.outputs.gif_generator import GifGenerator
 
 PROGRESS_PATH = PROJECT_ROOT / "data" / "review" / "progress.md"
-HOURS = list(range(0, 19))  # f00..f18 (19 frames)
+_HRRR_CFG = load_config(PROJECT_ROOT / "config").models["hrrr"]
+HOURS = CycleResolver.get_hours_for_model(_HRRR_CFG)
 
 
 def make_subtitle(meta: Dict[str, Any], hour: int, cycle: str) -> str:
@@ -84,10 +85,11 @@ def main() -> None:
     date_str, cycle_str, src_used = CycleResolver.find_latest_cycle(
         source_mgr=source_mgr,
         idx_pattern=idx_pattern,
-        require_hour=18,
+        require_hour=max(HOURS) if HOURS else None,
         lookback_days=1,
         cycles=HOURLY_CYCLES,
         latency_minutes=int(hrrr_cfg.get("latency_minutes", 50)),
+        model_cfg=hrrr_cfg,
     )
     print(f"Resolved HRRR cycle: {date_str}_{cycle_str}z from {src_used} (region={reg_name})")
 

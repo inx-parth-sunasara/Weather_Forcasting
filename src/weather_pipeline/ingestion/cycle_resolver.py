@@ -21,29 +21,85 @@ class CycleResolver:
     """Resolves the latest available model cycle and verifies forecast hour availability."""
 
     @staticmethod
+    def get_hours_for_model(
+        model_cfg: Dict[str, Any],
+        cycle: Optional[str] = None,
+        layer_id: Optional[str] = None,
+        layer_cfg: Optional[Dict[str, Any]] = None,
+        max_hour: Optional[int] = None,
+        model_name: Optional[str] = None,
+    ) -> List[int]:
+        """Return sorted forecast hours from models.yaml (hours_by_cycle + layer_hour_overrides)."""
+        cyc_clean = str(cycle).lower().rstrip("z").zfill(2) if cycle is not None else None
+        hcfg: Dict[str, Any] = {}
+        by_cyc = model_cfg.get("hours_by_cycle") or {}
+        if cyc_clean and cyc_clean in by_cyc:
+            hcfg = dict(by_cyc[cyc_clean])
+        elif by_cyc and "default_hourly" in by_cyc and cyc_clean is not None:
+            hcfg = dict(by_cyc["default_hourly"])
+        elif model_cfg.get("forecast_hours"):
+            hcfg = dict(model_cfg["forecast_hours"])
+        elif layer_cfg and model_name and (layer_cfg.get("hours") or {}).get(model_name):
+            hcfg = dict(layer_cfg["hours"][model_name])
+
+        if layer_id and (model_cfg.get("layer_hour_overrides") or {}).get(layer_id):
+            hcfg.update(model_cfg["layer_hour_overrides"][layer_id])
+        elif layer_cfg and model_name and (layer_cfg.get("hours") or {}).get(model_name):
+            # Preserve layer-specific start/step constraints (e.g. precip_6h start=6)
+            l_hrs = layer_cfg["hours"][model_name]
+            if "start" in l_hrs and int(l_hrs["start"]) > int(hcfg.get("start", 0)):
+                hcfg["start"] = int(l_hrs["start"])
+            if "values" in l_hrs:
+                hcfg = {"values": l_hrs["values"]}
+
+        if not hcfg:
+            return []
+        if "values" in hcfg:
+            hrs = sorted(int(h) for h in hcfg["values"])
+        else:
+            start = int(hcfg.get("start", 0))
+            end = int(hcfg.get("end", 0))
+            step = max(1, int(hcfg.get("step", 1)))
+            hrs = list(range(start, end + 1, step))
+
+        if max_hour is not None:
+            hrs = [h for h in hrs if h <= int(max_hour)]
+        return hrs
+
+    @staticmethod
     def find_latest_cycle(
         source_mgr: SourceManager,
         idx_pattern: str,
-        require_hour: int = 384,
+        require_hour: Optional[int] = None,
         lookback_days: int = 2,
         now_utc: Optional[datetime] = None,
         cycles: Optional[List[str]] = None,
         latency_minutes: int = 0,
+        model_cfg: Optional[Dict[str, Any]] = None,
     ) -> Tuple[str, str, str]:
         """Find the newest cycle whose require_hour .idx exists on primary or fallback.
 
         Args:
             source_mgr: Configured SourceManager.
             idx_pattern: Pattern e.g. 'gfs.{date}/{cycle}/atmos/gfs.t{cycle}z.pgrb2.0p25.f{hour:03d}.idx'.
-            require_hour: Forecast hour to require (384 for full published run, 0 for early start).
+            require_hour: Forecast hour to require (defaults to configured max hour, or 0 if unset).
             lookback_days: Number of days to walk backward.
             now_utc: Optional UTC reference time.
             cycles: Ordered list of cycle strings (defaults to STANDARD_CYCLES).
             latency_minutes: Skip cycles published less than this many minutes ago.
+            model_cfg: Optional model config used when require_hour is None.
 
         Returns:
             Tuple of (date_str YYYYMMDD, cycle_str HH, source_name).
         """
+        if require_hour is None:
+            if model_cfg:
+                hrs = CycleResolver.get_hours_for_model(model_cfg)
+                req_h = max(hrs) if hrs else 0
+            else:
+                req_h = 0
+        else:
+            req_h = int(require_hour)
         ref_dt = (now_utc or datetime.now(timezone.utc)) - timedelta(minutes=latency_minutes)
         cycle_list = cycles or STANDARD_CYCLES
         candidates: List[Tuple[str, str]] = []
@@ -55,20 +111,25 @@ class CycleResolver:
                     candidates.append((d_str, cyc))
 
         for d_str, cyc in candidates:
-            rel_idx = idx_pattern.format(date=d_str, cycle=cyc, hour=require_hour)
+            eff_req = req_h
+            if require_hour is None and model_cfg:
+                cyc_hrs = CycleResolver.get_hours_for_model(model_cfg, cycle=cyc)
+                if cyc_hrs:
+                    eff_req = max(cyc_hrs)
+            rel_idx = idx_pattern.format(date=d_str, cycle=cyc, hour=eff_req)
             avail, src = source_mgr.check_availability(rel_idx)
             if avail and src:
                 logger.info(
                     "Resolved latest cycle: %s %sz (f%03d verified on %s)",
                     d_str,
                     cyc,
-                    require_hour,
+                    eff_req,
                     src,
                 )
                 return d_str, cyc, src
 
         raise SourceUnavailableError(
-            f"No cycle found with f{require_hour:03d} available in the last {lookback_days} days"
+            f"No cycle found with f{req_h:03d} available in the last {lookback_days} days"
         )
 
     @staticmethod
