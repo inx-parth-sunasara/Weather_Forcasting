@@ -76,6 +76,16 @@ palettes:
     reference_file: data/reference/tidbits_hafs_vort_500_bar.png
     status: PENDING_REFERENCE
     note: Bar sampled from Tidbits HAFS-A INVEST-97S 500mb vorticity screenshot
+  hafs_height_850_wind:
+    source: tropicaltidbits
+    reference_file: data/reference/tidbits_hafs_height_850_wind_bar.png
+    status: PENDING_REFERENCE
+    note: Bar sampled from Tidbits HAFS-A INVEST-97S 850mb height & wind screenshot (41 boxes, mean RGB dist=7.22)
+  hafs_height_700_wind:
+    source: tropicaltidbits
+    reference_file: data/reference/tidbits_hafs_height_700_wind_bar.png
+    status: PENDING_REFERENCE
+    note: Bar sampled from Tidbits HAFS-A INVEST-97S 700mb height & wind screenshot (38 boxes, mean RGB dist=7.10)
   hafs_rh_700_300:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_rh_700_300_bar.png
@@ -85,7 +95,8 @@ model_layer_overrides:
   hafsa.rh_700_300_mean:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_rh_700_300_bar.png
-    status: VERIFIED
+    status: PENDING_REFERENCE
+    note: Pending same-hour Tidbits comparison (only refc_mslp checked at same hour)
   hafsb.rh_700_300_mean:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_rh_700_300_bar.png
@@ -103,7 +114,8 @@ model_layer_overrides:
   hafsa.mslp_wind_10m:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_wind_10m_bar.png
-    status: VERIFIED
+    status: PENDING_REFERENCE
+    note: Pending same-hour Tidbits comparison
   hafsb.mslp_wind_10m:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_wind_10m_bar.png
@@ -112,7 +124,8 @@ model_layer_overrides:
   hafsa.vort_850mb:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_vort_850_bar.png
-    status: VERIFIED
+    status: PENDING_REFERENCE
+    note: Pending same-hour Tidbits comparison
   hafsb.vort_850mb:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_vort_850_bar.png

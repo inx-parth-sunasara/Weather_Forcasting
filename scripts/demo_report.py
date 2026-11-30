@@ -130,18 +130,31 @@ def scan_built_layers(
     pal_sources_cfg: Optional[Dict[str, Any]] = None,
     root_dir: Path = OUTPUT_ROOT,
     is_pilot: bool = False,
+    per_storm: bool = False,
 ) -> List[Dict[str, Any]]:
     rows: List[Dict[str, Any]] = []
     if not root_dir.exists():
         return rows
 
     now_utc = datetime.now(timezone.utc)
-    for region_dir in sorted(root_dir.glob("*/*/*")):
+    if per_storm:
+        candidates = sorted(root_dir.glob("*/*/*/*"))
+    else:
+        candidates = sorted(root_dir.glob("*/*/*"))
+
+    for region_dir in candidates:
         if not region_dir.is_dir():
             continue
-        model = region_dir.parents[1].name
-        layer = region_dir.parent.name
-        region = region_dir.name
+        if per_storm:
+            model = region_dir.parents[2].name
+            storm_id = region_dir.parents[1].name
+            layer = region_dir.parent.name
+            region = region_dir.name
+        else:
+            model = region_dir.parents[1].name
+            storm_id = None
+            layer = region_dir.parent.name
+            region = region_dir.name
 
         single_root = region_dir / "single"
         if not single_root.exists():
@@ -190,8 +203,11 @@ def scan_built_layers(
             pal = palettes_cfg.get(layer, "n/a")
         pal_status, pal_site = resolve_palette_status(model, layer, pal, pal_sources_cfg or {})
 
+        model_label = f"{model} ({storm_id.upper()})" if storm_id else model
         rows.append({
-            "model": model,
+            "model": model_label,
+            "raw_model": model,
+            "storm_id": storm_id or "",
             "layer": layer,
             "region": region,
             "cycle": cycle,
@@ -338,7 +354,7 @@ def write_demo_html(
         pilot_section = f"""
   <div class="box">
     <h2>HAFS Pilot (<code>hafsa</code> &amp; <code>hafsb</code> — Pilot)</h2>
-    <div class="sub">Isolated review outputs from <code>data/review/hafs_pilot/</code> (not promoted to production <code>data/output/</code>).</div>
+    <div class="sub">Isolated review outputs from <code>data/review/hafsa/&lt;storm&gt;/...</code>, <code>data/review/hafsb/&lt;storm&gt;/...</code>, and <code>data/review/hafs_pilot/</code> (not promoted to production <code>data/output/</code>).</div>
     <table>
       <thead><tr><th>Model</th><th>Layer</th><th>Region</th><th>Cycle</th><th>Age</th><th>STALE</th><th>Frames</th><th>GIF Size</th><th>GIF QC</th><th>Value QC</th><th>Palette Source</th></tr></thead>
       <tbody>{pilot_table_html}</tbody>
@@ -399,7 +415,23 @@ def main() -> None:
 
     regions_cfg, palettes_cfg, models_cfg, pal_sources_cfg = load_configs()
     rows = scan_built_layers(palettes_cfg, models_cfg, pal_sources_cfg, root_dir=OUTPUT_ROOT, is_pilot=False)
-    pilot_rows = scan_built_layers(palettes_cfg, models_cfg, pal_sources_cfg, root_dir=HAFS_PILOT_ROOT, is_pilot=True)
+    # Scan new per-storm review layout (data/review/hafsa/<storm>/..., hafsb/<storm>/...) + legacy hafs_pilot fallback
+    storm_pilot_rows: List[Dict[str, Any]] = []
+    for m_dir_name in ("hafsa", "hafsb"):
+        mdir = REVIEW_DIR / m_dir_name
+        if mdir.is_dir():
+            for st_dir in sorted(d for d in mdir.iterdir() if d.is_dir()):
+                for r_dir in sorted(st_dir.glob("*/*")):
+                    if not (r_dir / "single").is_dir():
+                        continue
+                    # Reuse scan_built_layers on parent REVIEW_DIR with per_storm=True filtered to m_dir_name
+    storm_pilot_rows = [
+        r for r in scan_built_layers(palettes_cfg, models_cfg, pal_sources_cfg, root_dir=REVIEW_DIR, is_pilot=True, per_storm=True)
+        if r.get("raw_model") in ("hafsa", "hafsb")
+    ]
+    legacy_pilot_rows = scan_built_layers(palettes_cfg, models_cfg, pal_sources_cfg, root_dir=HAFS_PILOT_ROOT, is_pilot=True)
+    seen_pilot = {(r.get("raw_model"), r["layer"]) for r in storm_pilot_rows}
+    pilot_rows = storm_pilot_rows + [r for r in legacy_pilot_rows if (r.get("raw_model"), r["layer"]) not in seen_pilot]
     proj_facts = get_projection_facts(regions_cfg, [r["region"] for r in rows + pilot_rows])
 
     print_tables(rows, pilot_rows, proj_facts)

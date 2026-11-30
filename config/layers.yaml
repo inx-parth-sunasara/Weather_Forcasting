@@ -316,19 +316,6 @@ pipeline_layers:
       linewidth: 0.5
       color: '#1a1a1a'
     header_stats: false
-    hours:
-      gfs:
-        start: 0
-        end: 48
-        step: 3
-      hafsa:
-        start: 0
-        end: 24
-        step: 3
-      hafsb:
-        start: 0
-        end: 24
-        step: 3
   cloud_cover_total:
     kind: percent
     var: TCDC
@@ -819,6 +806,143 @@ pipeline_layers:
     barbs:
       levels:
       - 850 mb
+      mode: single
+      target_count: 18
+      length: 4.8
+      linewidth: 0.5
+      color: '#1a1a1a'
+    header_stats: false
+  height_850_wind:
+    name: 850mb Height & Wind
+    kind: wind_mslp
+    u_var: UGRD
+    v_var: VGRD
+    level: 850 mb
+    mslp_var:
+      hafsa: PRMSL
+      hafsb: PRMSL
+    mslp_level: mean sea level
+    colortable: hafs_height_850_wind
+    title: '{model_display} ({storm}) 850mb HEIGHT [dam] & WIND [kt]'
+    cbar_ticks:
+    - 7
+    - 16
+    - 25
+    - 34
+    - 40
+    - 46
+    - 52
+    - 58
+    - 64
+    - 80
+    - 96
+    - 110
+    - 125
+    - 140
+    - 155
+    cbar_label: kt
+    vmax: 160.0
+    under_white: true
+    overlays:
+    - hgt_contours
+    - wind_barbs
+    contours:
+      var: HGT
+      level: 850 mb
+      scale: 0.1
+      unit: dam
+      interval: 3
+    barbs:
+      levels:
+      - 850 mb
+      mode: single
+      target_count: 18
+      length: 4.8
+      linewidth: 0.5
+      color: '#1a1a1a'
+    header_stats: true
+  height_700_wind:
+    name: 700mb Height & Wind
+    kind: wind_mslp
+    u_var: UGRD
+    v_var: VGRD
+    level: 700 mb
+    mslp_var:
+      hafsa: PRMSL
+      hafsb: PRMSL
+    mslp_level: mean sea level
+    colortable: hafs_height_700_wind
+    title: '{model_display} ({storm}) 700mb HEIGHT [dam] & WIND [kt]'
+    cbar_ticks:
+    - 7
+    - 16
+    - 25
+    - 34
+    - 40
+    - 46
+    - 52
+    - 58
+    - 64
+    - 80
+    - 96
+    - 110
+    - 125
+    - 140
+    - 155
+    cbar_label: kt
+    vmax: 160.0
+    under_white: true
+    overlays:
+    - hgt_contours
+    - wind_barbs
+    contours:
+      var: HGT
+      level: 700 mb
+      scale: 0.1
+      unit: dam
+      interval: 3
+    barbs:
+      levels:
+      - 700 mb
+      mode: single
+      target_count: 18
+      length: 4.8
+      linewidth: 0.5
+      color: '#1a1a1a'
+    header_stats: true
+  vort_500mb:
+    name: 500mb Vorticity, Height & Wind
+    kind: vort_abs
+    var: ABSV
+    level: 500 mb
+    colortable: hafs_vort_500
+    title: '{model_display} ({storm}) 500mb CYCLONIC VORTICITY [10⁻⁵ s⁻¹], HEIGHT [dam] & WIND [kt]'
+    cbar_ticks:
+    - 5
+    - 10
+    - 15
+    - 20
+    - 25
+    - 30
+    - 55
+    - 80
+    - 105
+    - 130
+    cbar_label: 10⁻⁵ s⁻¹
+    vmax: 135.0
+    under_white: true
+    overlays:
+    - hgt_contours
+    - wind_barbs
+    contours:
+      var: HGT
+      level: 500 mb
+      scale: 0.1
+      unit: dam
+      interval: 6
+    barbs:
+      levels:
+      - 500 mb
       mode: single
       target_count: 18
       length: 4.8

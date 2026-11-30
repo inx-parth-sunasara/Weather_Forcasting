@@ -395,6 +395,9 @@ models:
     - mslp_wind_10m
     - vort_850mb
     - mslp_pwat
+    - height_850_wind
+    - height_700_wind
+    - vort_500mb
     sources:
       primary:
         type: noaa_nomads
@@ -437,6 +440,9 @@ models:
     - mslp_wind_10m
     - vort_850mb
     - mslp_pwat
+    - height_850_wind
+    - height_700_wind
+    - vort_500mb
     sources:
       primary:
         type: noaa_nomads
