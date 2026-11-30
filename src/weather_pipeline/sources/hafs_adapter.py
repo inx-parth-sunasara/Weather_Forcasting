@@ -137,10 +137,10 @@ class HAFSAdapter:
 
         if kind == "refc_mslp":
             _add(lcfg.get("var", "REFC"), lcfg.get("level", "entire atmosphere (considered as a single layer)"))
-        elif kind == "wind_mslp":
+        elif kind in ("wind_mslp", "mslp_wind_10m"):
             _add(lcfg.get("u_var", "UGRD"), lcfg.get("level", "10 m above ground"))
             _add(lcfg.get("v_var", "VGRD"), lcfg.get("level", "10 m above ground"))
-        elif kind in ("vort_850mb", "vort_abs"):
+        elif kind in ("vort_850mb", "vort_abs", "vort"):
             _add(lcfg.get("var", "ABSV"), lcfg.get("level", "850 mb"))
         elif kind == "rh_mean":
             for lvl in lcfg["levels"]:
@@ -225,12 +225,12 @@ class HAFSAdapter:
         # Primary field
         if kind == "refc_mslp":
             field = _extract_grid(_get_da(lcfg.get("var", "REFC"), lcfg.get("level", "entire atmosphere (considered as a single layer)")))
-        elif kind == "wind_mslp":
+        elif kind in ("wind_mslp", "mslp_wind_10m"):
             if u_kt is None or v_kt is None:
                 u_kt = _extract_grid(_get_da(lcfg.get("u_var", "UGRD"), lcfg.get("level", "10 m above ground"))) * 1.943844
                 v_kt = _extract_grid(_get_da(lcfg.get("v_var", "VGRD"), lcfg.get("level", "10 m above ground"))) * 1.943844
             field = np.hypot(u_kt, v_kt)
-        elif kind in ("vort_850mb", "vort_abs"):
+        elif kind in ("vort_850mb", "vort_abs", "vort"):
             raw = _extract_grid(_get_da(lcfg.get("var", "ABSV"), lcfg.get("level", "850 mb")))
             sign = np.where(lats2d < 0, -1.0, 1.0)
             field = raw * sign * 1e5

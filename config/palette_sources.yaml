@@ -95,8 +95,8 @@ model_layer_overrides:
   hafsa.rh_700_300_mean:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_rh_700_300_bar.png
-    status: PENDING_REFERENCE
-    note: Pending same-hour Tidbits comparison (only refc_mslp checked at same hour)
+    status: VERIFIED
+    note: f012 same-hour Tidbits match (legend_mean_dist=7.87, pos<0.1deg, 5/5 smooth pts)
   hafsb.rh_700_300_mean:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_rh_700_300_bar.png
@@ -106,6 +106,7 @@ model_layer_overrides:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_refc_mslp_bar.png
     status: VERIFIED
+    note: f006 position/structure match (~10 km), bar palette matched; peak values differ from Tidbits smoothed display
   hafsb.refc_mslp:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_refc_mslp_bar.png
@@ -115,7 +116,7 @@ model_layer_overrides:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_wind_10m_bar.png
     status: PENDING_REFERENCE
-    note: Pending same-hour Tidbits comparison
+    note: f012 map & max wind (24.7 kt) match, but legend_mean_dist=43.22 > 15 due to bin spacing
   hafsb.mslp_wind_10m:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_wind_10m_bar.png
@@ -124,8 +125,23 @@ model_layer_overrides:
   hafsa.vort_850mb:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_vort_850_bar.png
-    status: PENDING_REFERENCE
-    note: Pending same-hour Tidbits comparison
+    status: VERIFIED
+    note: f012 same-hour Tidbits match (legend_mean_dist=12.54, pos<0.1deg, 5/5 smooth pts)
+  hafsa.height_850_wind:
+    source: tropicaltidbits
+    reference_file: data/reference/tidbits_hafs_height_850_wind_bar.png
+    status: VERIFIED
+    note: f012 same-hour Tidbits match (legend_mean_dist=12.09, pos<0.1deg, 5/5 smooth pts, Max Wind 32.4kt)
+  hafsa.height_700_wind:
+    source: tropicaltidbits
+    reference_file: data/reference/tidbits_hafs_height_700_wind_bar.png
+    status: VERIFIED
+    note: f012 same-hour Tidbits match (legend_mean_dist=13.44, pos<0.1deg, 5/5 smooth pts, Max Wind 33.4kt)
+  hafsa.vort_500mb:
+    source: tropicaltidbits
+    reference_file: data/reference/tidbits_hafs_vort_500_bar.png
+    status: VERIFIED
+    note: f012 same-hour Tidbits match (legend_mean_dist=7.68, pos<0.1deg, 5/5 smooth pts)
   hafsb.vort_850mb:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_vort_850_bar.png
