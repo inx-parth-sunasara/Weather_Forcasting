@@ -28,11 +28,13 @@ from ..processing.grib_reader import GribReader
 from ..processing.unit_converter import UnitConverter
 from ..sources.aws_s3 import AWSS3Source
 from ..sources.fallback import SourceManager
+from ..sources.hafs_adapter import HAFSAdapter
 from ..sources.noaa_nomads import NOAANOMADSSource
 from ..storage.local_storage import LocalStorageBackend
 from ..storage.retention import RetentionManager
 from ..visualization.contour_overlay import ContourOverlay
 from ..visualization.fast_renderer import FastTemperatureRenderer
+from ..visualization.hafs_renderer import build_colortable_cmap_norm, open_first_da, render_hafs_frame
 
 logger = get_logger(__name__)
 
@@ -89,6 +91,8 @@ def required_queries_for_layer_hour(
     hour: int,
 ) -> List[Dict[str, Any]]:
     """Return GRIB queries required to compute `layer_id` at forecast `hour`."""
+    if model.startswith("hafs"):
+        return HAFSAdapter.required_queries_for_layer(lcfg)
     kind = lcfg["kind"]
     qs: List[Dict[str, Any]] = []
     if kind in ("temp_f", "percent"):
@@ -445,11 +449,26 @@ def run_independent_value_qc(
             gv = np.array([float(vv[i, j]) for i, j in pts], dtype=np.float64) if is_lambert else _sample_gr_subset(vv, lu, lo)
             d = float(np.max(np.abs(np.hypot(xu, xv) * 1.94384 - np.hypot(gu, gv) * 1.94384)))
         elif kind == "pwat_mslp":
-            p = downloaded[h][(lcfg["var"], lcfg["level"], None)]
+            pw_var = lcfg.get("var", "PWAT")
+            pw_lvl = lcfg.get("level", "entire atmosphere (considered as a single layer)")
+            p = downloaded[h][(pw_var, pw_lvl, None)]
             _, pts, xraw = _sample_xarray_points(p, is_lambert)
             vals_gr, lats_gr, lons_gr, _ = GribReader.read_message(p, 1, lat_bounds=lat_b, lon_bounds=lon_b)
             graw = np.array([float(vals_gr[i, j]) for i, j in pts], dtype=np.float64) if is_lambert else _sample_gr_subset(vals_gr, lats_gr, lons_gr)
-            d = float(np.max(np.abs(xraw / 25.4 - graw / 25.4)))
+            scale = float(lcfg.get("unit_scale", 1.0 / 25.4))
+            d = float(np.max(np.abs(xraw * scale - graw * scale)))
+        elif kind == "refc_mslp":
+            p = downloaded[h][(lcfg.get("var", "REFC"), lcfg.get("level", "entire atmosphere (considered as a single layer)"), None)]
+            _, pts, xraw = _sample_xarray_points(p, is_lambert)
+            vals_gr, lats_gr, lons_gr, _ = GribReader.read_message(p, 1, lat_bounds=lat_b, lon_bounds=lon_b)
+            graw = np.array([float(vals_gr[i, j]) for i, j in pts], dtype=np.float64) if is_lambert else _sample_gr_subset(vals_gr, lats_gr, lons_gr)
+            d = float(np.max(np.abs(xraw - graw)))
+        elif kind in ("vort_850mb", "vort_abs"):
+            p = downloaded[h][(lcfg.get("var", "ABSV"), lcfg.get("level", "850 mb"), None)]
+            _, pts, xraw = _sample_xarray_points(p, is_lambert)
+            vals_gr, lats_gr, lons_gr, _ = GribReader.read_message(p, 1, lat_bounds=lat_b, lon_bounds=lon_b)
+            graw = np.array([float(vals_gr[i, j]) for i, j in pts], dtype=np.float64) if is_lambert else _sample_gr_subset(vals_gr, lats_gr, lons_gr)
+            d = float(np.max(np.abs(xraw * 1e5 - graw * 1e5)))
         elif kind == "qpf_total":
             p = downloaded[h][("APCP", "surface", apcp_total_ftime(h))]
             _, pts, xraw = _sample_xarray_points(p, is_lambert)
@@ -697,6 +716,60 @@ def _render_frame_task(job: Dict[str, Any]) -> Dict[str, Any]:
     kind = lcfg["kind"]
     vec_im = None
 
+    if model.startswith("hafs"):
+        data = HAFSAdapter.load_storm_field_and_overlays(lcfg, hour_paths[h], open_first_da)
+        field = data["field"]
+        lons2d = data["lons2d"]
+        lats2d = data["lats2d"]
+        pal_id = (lcfg.get("model_colortables") or {}).get(model, lcfg["colortable"])
+        under_white = bool(lcfg.get("under_white", False))
+        cmap, norm = build_colortable_cmap_norm(job["colortables"], pal_id, under_white, vmax=lcfg.get("vmax"))
+        vmin = float(job["colortables"][pal_id]["stops"][0][0])
+        storm_id = str(job.get("storm_id") or "").upper()
+        base_disp = job.get("base_model_display") or job["model_display"]
+        title = lcfg["title"].format(model_display=base_disp, storm=storm_id)
+        dest_png = Path(job["dest_png"])
+        run_id = f"{job['date_str']}_{job['cycle_str']}z"
+        render_hafs_frame(
+            out_png=dest_png,
+            field=field,
+            lons2d=lons2d,
+            lats2d=lats2d,
+            contour_field=data["contour_field"],
+            cmap=cmap,
+            norm=norm,
+            ticks=list(lcfg["cbar_ticks"]),
+            unit=lcfg["cbar_label"],
+            title=title,
+            cycle=run_id,
+            fhour=h,
+            under_white=under_white,
+            vmin=vmin,
+            region_cfg=reg_cfg,
+            model_id=model,
+            branding_cfg=job["branding"],
+            layer_cfg=lcfg,
+            mslp_for_stats=data["mslp_hpa"],
+            u_kt=data["u_kt"],
+            v_kt=data["v_kt"],
+            subtitle_tag=job.get("subtitle_tag"),
+        )
+        return {
+            "model": model,
+            "layer": lid,
+            "hour": h,
+            "dest_png": str(dest_png),
+            "grid_bounds": {
+                "lat_min": round(float(np.nanmin(lats2d)), 4),
+                "lat_max": round(float(np.nanmax(lats2d)), 4),
+                "lon_min": round(float(np.nanmin(lons2d)), 4),
+                "lon_max": round(float(np.nanmax(lons2d)), 4),
+                "shape": list(field.shape),
+            },
+            "elapsed_s": time.perf_counter() - t0,
+            "pid": os.getpid(),
+        }
+
     if kind == "temp_f":
         raw, lats, lons, meta = GribReader.read_message(hour_paths[h][(lcfg["var"], lcfg["level"], None)], 1, lat_b, lon_b)
         vals = UnitConverter.kelvin_to_fahrenheit(raw)
@@ -800,6 +873,7 @@ def _render_frame_task(job: Dict[str, Any]) -> Dict[str, Any]:
         allow_uniform=(bool(lcfg.get("allow_uniform_f000", False)) and h == 0),
         grid_proj=meta.get("grid_proj"),
     )
+    import resource
     return {
         "model": model,
         "layer": lid,
@@ -808,11 +882,13 @@ def _render_frame_task(job: Dict[str, Any]) -> Dict[str, Any]:
         "grid_bounds": {"lat_min": round(lat_min, 4), "lat_max": round(lat_max, 4), "lon_min": round(lon_min, 4), "lon_max": round(lon_max, 4), "shape": list(vals.shape)},
         "elapsed_s": time.perf_counter() - t0,
         "pid": os.getpid(),
+        "rss_mib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1048576.0,
     }
 
 
 def _value_qc_task(job: Dict[str, Any]) -> Dict[str, Any]:
     """Worker task: run independent xarray/cfgrib Value QC for one layer."""
+    import resource
     t0 = time.perf_counter()
     extra_kw = {"all_frames": True} if job.get("all_frames") else {}
     val_qc = run_independent_value_qc(
@@ -825,11 +901,12 @@ def _value_qc_task(job: Dict[str, Any]) -> Dict[str, Any]:
         "value_qc": val_qc,
         "elapsed_s": time.perf_counter() - t0,
         "pid": os.getpid(),
+        "rss_mib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1048576.0,
     }
 
 
 def _gif_segment_task(job: Dict[str, Any]) -> Dict[str, Any]:
-    """Worker task: compile one GIF segment (with >max_gif_mb 1200w fallback) and validate selected_file."""
+    """Worker task: compile one GIF segment (with optional gif_target_width or >max_gif_mb 1200w fallback) and validate selected_file."""
     t0 = time.perf_counter()
     lid = job["layer"]
     seg_label = job["segment"]
@@ -843,27 +920,28 @@ def _gif_segment_task(job: Dict[str, Any]) -> Dict[str, Any]:
     mean_thresh_1200 = float(gif_qc_cfg.get("pass_mean_threshold_1200w", 4.0))
     cb_thresh = float(gif_qc_cfg.get("pass_cb_threshold", 6.0))
 
-    gname_1400 = f"{lid}_{seg_label}.gif"
-    gp_1400 = gdir / gname_1400
-    res14 = GifGenerator.create_gif(
-        seg_frames, gp_1400, colortables_cfg=colortables, colortable_key=ck, target_width=1400, return_resized=True
-    )
-    resized_1400 = res14[1] if isinstance(res14, tuple) else None
-    bytes_1400 = gp_1400.stat().st_size
-    mb_1400 = bytes_1400 / (1024.0 * 1024.0)
+    raw_tw = job.get("gif_target_width")
+    if isinstance(raw_tw, dict):
+        raw_tw = raw_tw.get(job["model"])
+    initial_width = int(raw_tw) if raw_tw is not None else 1400
 
-    selected_path = gp_1400
-    selected_width = 1400
-    mean_thresh = mean_thresh_1400
-    pre_resized = resized_1400
-    if mb_1400 > max_gif_mb:
-        resized_1400 = None  # Free 1400px frames immediately before building 1200px fallback
+    primary_name = f"{lid}_{seg_label}.gif" if initial_width == 1400 else f"{lid}_{seg_label}_{initial_width}w.gif"
+    gp_primary = gdir / primary_name
+    GifGenerator.create_gif(
+        seg_frames, gp_primary, colortables_cfg=colortables, colortable_key=ck, target_width=initial_width, return_resized=False
+    )
+    bytes_primary = gp_primary.stat().st_size
+    mb_primary = bytes_primary / (1024.0 * 1024.0)
+
+    selected_path = gp_primary
+    selected_width = initial_width
+    mean_thresh = mean_thresh_1200 if initial_width <= 1200 else mean_thresh_1400
+    if initial_width > 1200 and mb_primary > max_gif_mb:
         gname_1200 = f"{lid}_{seg_label}_1200w.gif"
         gp_1200 = gdir / gname_1200
-        res12 = GifGenerator.create_gif(
-            seg_frames, gp_1200, colortables_cfg=colortables, colortable_key=ck, target_width=1200, return_resized=True
+        GifGenerator.create_gif(
+            seg_frames, gp_1200, colortables_cfg=colortables, colortable_key=ck, target_width=1200, return_resized=False
         )
-        pre_resized = res12[1] if isinstance(res12, tuple) else None
         selected_path = gp_1200
         selected_width = 1200
         mean_thresh = mean_thresh_1200
@@ -877,11 +955,12 @@ def _gif_segment_task(job: Dict[str, Any]) -> Dict[str, Any]:
             seg_frames,
             pass_mean_threshold=mean_thresh,
             pass_cb_threshold=cb_thresh,
-            pre_resized_images=pre_resized,
+            pre_resized_images=None,
         )
     except Exception:
         qc_ok = False
 
+    import resource
     return {
         "model": job["model"],
         "layer": lid,
@@ -889,12 +968,12 @@ def _gif_segment_task(job: Dict[str, Any]) -> Dict[str, Any]:
         "selected_name": selected_path.name,
         "seg_meta": {
             "segment": seg_label,
-            "file": gname_1400,
+            "file": primary_name,
             "selected_file": selected_path.name,
             "width": selected_width,
             "bytes": sel_bytes,
             "gif_mb": round(sel_mb, 2),
-            "gif_1400_mb": round(mb_1400, 2),
+            "gif_1400_mb": round(mb_primary, 2) if initial_width == 1400 else None,
             "mb_unit": "MiB (1024^2)",
             "over_limit": sel_mb > max_gif_mb,
             "qc_mean_threshold": mean_thresh,
@@ -904,6 +983,7 @@ def _gif_segment_task(job: Dict[str, Any]) -> Dict[str, Any]:
         "qc_ok": qc_ok,
         "elapsed_s": time.perf_counter() - t0,
         "pid": os.getpid(),
+        "rss_mib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1048576.0,
     }
 
 
@@ -959,39 +1039,9 @@ def _resolve_storm_and_cycle_from_nomads(
     lookback_days: int = 2,
 ) -> Tuple[str, str, str]:
     """Discover latest complete cycle + active storm ID from NOMADS directory listing for `{storm}` models."""
-    import re
-    import urllib.request
-
-    base_url = mcfg["sources"]["primary"]["base_url"].rstrip("/")
-    prefix = "hfsa" if model == "hafsa" else ("hfsb" if model == "hafsb" else model)
-    ref_dt = (now_utc or datetime.now(timezone.utc))
-    req_hours = sorted(set(hours))
-
-    for day_offset in range(lookback_days + 1):
-        d_str = (ref_dt - timedelta(days=day_offset)).strftime("%Y%m%d")
-        for cyc in STANDARD_CYCLES:
-            cyc_dt = datetime.strptime(f"{d_str}{cyc}", "%Y%m%d%H").replace(tzinfo=timezone.utc)
-            if cyc_dt > ref_dt:
-                continue
-            dir_url = f"{base_url}/{prefix}.{d_str}/{cyc}/"
-            try:
-                req = urllib.request.Request(dir_url, headers={"User-Agent": "SpartanWeatherPipeline/1.0"})
-                html = urllib.request.urlopen(req, timeout=15).read().decode("utf-8", errors="replace")
-            except Exception:
-                continue
-            idx_files = re.findall(r"href=\"([^\"]+\.storm\.atm\.f\d{3}\.grb2\.idx)\"", html)
-            storms = sorted({fn.split(".")[0] for fn in idx_files})
-            for st in storms:
-                avail_hrs = {
-                    int(m.group(1))
-                    for fn in idx_files
-                    if fn.startswith(f"{st}.")
-                    for m in [re.search(r"\.f(\d{3})\.", fn)]
-                    if m
-                }
-                if all(h in avail_hrs for h in req_hours):
-                    return d_str, cyc, st
-    raise SourceUnavailableError(f"No complete storm+cycle found for {model} on NOMADS")
+    return HAFSAdapter.resolve_storm_and_cycle(
+        model=model, mcfg=mcfg, hours=hours, now_utc=now_utc, lookback_days=lookback_days
+    )
 
 
 def build_execution_plan(
@@ -1001,8 +1051,17 @@ def build_execution_plan(
     max_hour: Optional[int] = None,
     layers: Optional[List[str]] = None,
     cycle_override: Optional[str] = None,
+    max_storms: Optional[int] = None,
 ) -> Dict[str, Any]:
-    """Compute --plan report without any network calls, downloads, or renders."""
+    """Compute --plan report without any network calls, downloads, or renders.
+
+    Download size estimates use measured MiB/hour rates from `data/raw/`:
+      - GFS 19-layer subset: 3.45 MiB/hr (~0.182 MiB/layer-frame)
+      - HRRR 5-layer subset: 8.85 MiB/hr (~1.77 MiB/layer-frame)
+      - HAFS storm.atm subset: ~7.94 MiB/hr per storm (7.48-8.39 MiB/hr measured),
+        multiplied by `storms_per_cycle` (`max_storms_per_cycle` in models.yaml).
+    CPU seconds/frame are assumed estimates from benchmark runs.
+    """
     settings = load_config(project_root / "config")
     pipeline_layers = load_pipeline_layers(project_root / "config")
     eff_max_h = max_hour if mode == "verify" else None
@@ -1010,6 +1069,14 @@ def build_execution_plan(
     total_pngs = 0
     total_dl_mb = 0.0
     total_cpu_s = 0.0
+
+    # Measured MiB per forecast hour from data/raw/ GRIB caches (shared across layers in an hour)
+    measured_mib_per_hr_full = {
+        "gfs": (3.45, 19),     # 445 MiB / 129 hrs across 19 layers
+        "hrrr": (8.85, 5),     # 8.85 MiB/hr across 5 layers
+        "hafsa": (7.48, 4),    # 7.48 MiB/hr per storm in 97s storm/atm
+        "hafsb": (8.39, 4),    # 8.39 MiB/hr per storm in 96c storm/atm
+    }
 
     for model in models:
         mcfg = settings.models[model]
@@ -1023,6 +1090,12 @@ def build_execution_plan(
         else:
             cyc_samples = ["all"]
 
+        storms_mult = (
+            int(max_storms if max_storms is not None else mcfg.get("max_storms_per_cycle", 3))
+            if model.startswith("hafs")
+            else 1
+        )
+
         for cyc_lbl in cyc_samples:
             cyc_arg = None if cyc_lbl in ("all", "default_hourly") else cyc_lbl
             if cyc_lbl == "default_hourly":
@@ -1030,25 +1103,34 @@ def build_execution_plan(
             active, hrs_map = get_model_layer_plan(
                 settings, pipeline_layers, model, cycle=cyc_arg, max_hour=eff_max_h, layers_filter=layers
             )
-            pngs_cyc = sum(len(v) for v in hrs_map.values())
-            mb_per_f = 1.6 if model == "hrrr" else (0.25 if model.startswith("hafs") else 0.7)
-            cpu_per_f = 1.0 if model.startswith("hafs") else 1.51
-            dl_mb = round(pngs_cyc * mb_per_f, 1)
+            unique_hrs = sorted({h for hrs in hrs_map.values() for h in hrs})
+            pngs_cyc = sum(len(v) for v in hrs_map.values()) * storms_mult
+
+            base_hr_mib, ref_layers = measured_mib_per_hr_full.get(model, (3.45, 10))
+            layer_scale = min(1.0, max(1, len(active)) / max(1, ref_layers))
+            dl_mb = round(len(unique_hrs) * base_hr_mib * layer_scale * storms_mult, 1)
+            cpu_per_f = 1.0 if model.startswith("hafs") else 1.51  # assumed from benchmark
             cpu_s = round(pngs_cyc * cpu_per_f, 1)
+
             if cyc_lbl == "default_hourly":
                 cyc_type_str = "hourly (non-synoptic)"
             elif cyc_arg and by_cyc:
                 cyc_type_str = f"synoptic ({cyc_lbl}z)"
+            elif storms_mult > 1:
+                cyc_type_str = f"all cycles ({storms_mult} storms)"
             else:
                 cyc_type_str = "all cycles"
             plan_rows.append({
                 "model": model,
                 "cycle_type": cyc_type_str,
                 "layers": len(active),
+                "storms": storms_mult,
                 "frames_per_layer": {lid: len(hrs) for lid, hrs in hrs_map.items()},
                 "total_pngs": pngs_cyc,
                 "est_dl_mb": dl_mb,
                 "est_cpu_s": cpu_s,
+                "dl_basis": "measured_raw_grib",
+                "cpu_basis": "assumed_benchmark",
             })
             # Count primary cycle once per model in totals
             if cyc_lbl == cyc_samples[0]:
@@ -1064,6 +1146,10 @@ def build_execution_plan(
         "total_pngs": total_pngs,
         "est_dl_mb": round(total_dl_mb, 1),
         "est_cpu_s": round(total_cpu_s, 1),
+        "notes": [
+            "Download estimates (MiB) are measured from data/raw/ GRIB caches (GFS 3.45 MiB/hr, HRRR 8.85 MiB/hr, HAFS-A 7.48 MiB/hr/storm, HAFS-B 8.39 MiB/hr/storm).",
+            "CPU time estimates (s) are assumed from prior worker benchmarks (1.51s/frame GFS/HRRR, 1.0s/frame HAFS).",
+        ],
     }
 
 
@@ -1084,6 +1170,9 @@ def run_latest(
     plan_only: bool = False,
     cycle_override: Optional[str] = None,
     progressive: bool = False,
+    max_storms: Optional[int] = None,
+    gif_workers: Optional[int] = None,
+    loop_workers: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Execute --plan, dry-run, verify mode, or full latest-cycle parallel pipeline."""
     if plan_only:
@@ -1094,6 +1183,7 @@ def run_latest(
             max_hour=max_hour,
             layers=layers,
             cycle_override=cycle_override,
+            max_storms=max_storms,
         )
 
     import resource
@@ -1129,6 +1219,8 @@ def run_latest(
         pcfg = settings.app.get("pipeline", {})
         eff_workers = int(workers if workers is not None else pcfg.get("max_concurrent_workers", 4))
         eff_workers = max(1, eff_workers)
+        eff_gif_workers = max(1, int(gif_workers if gif_workers is not None else pcfg.get("gif_concurrent_workers", 2)))
+        eff_loop_workers = max(1, int(loop_workers if loop_workers is not None else pcfg.get("loop_concurrent_workers", 1)))
         max_memory_mb = int(pcfg.get("max_memory_mb", 6144))
         dl_threads = max(1, int(pcfg.get("download_threads", 6)))
         per_source_max = max(1, int(pcfg.get("per_source_max_concurrent", 4)))
@@ -1179,172 +1271,222 @@ def run_latest(
                     per_source_max_concurrent=per_source_max,
                 )
 
-                storm_id = (storm_overrides or {}).get(model) or mcfg.get("storm_id")
+                storm_id_cfg = (storm_overrides or {}).get(model) or mcfg.get("storm_id")
                 idx_pat = mcfg["file_patterns"]["index"]
                 if "{storm}" in idx_pat:
-                    if not storm_id or storm_id == "auto":
+                    if not storm_id_cfg or storm_id_cfg == "auto":
                         all_hrs_m = sorted({h for hrs in hours_by_layer.values() for h in hrs})
-                        date_str, cycle_str, storm_id = _resolve_storm_and_cycle_from_nomads(model, mcfg, all_hrs_m, now_utc=now_utc)
+                        storm_targets = HAFSAdapter.discover_active_storms(
+                            model=model,
+                            mcfg=mcfg,
+                            hours=all_hrs_m,
+                            now_utc=now_utc,
+                            max_storms=max_storms,
+                            progressive=progressive,
+                            cycle_override=cycle_override,
+                        )
                     else:
                         formatted_mcfg = dict(mcfg)
                         formatted_mcfg["file_patterns"] = {
-                            k: (v.replace("{storm}", storm_id) if isinstance(v, str) else v)
+                            k: (v.replace("{storm}", storm_id_cfg) if isinstance(v, str) else v)
                             for k, v in mcfg["file_patterns"].items()
                         }
-                        date_str, cycle_str = resolve_latest_complete_cycle(
+                        d_s, c_s = resolve_latest_complete_cycle(
                             model=model, model_cfg=formatted_mcfg, source_mgr=source_mgr,
                             hours_by_layer=hours_by_layer, pipeline_layers=pipeline_layers, now_utc=now_utc,
+                            cycle_override=cycle_override, max_hour=eff_max_hour, progressive=progressive,
                         )
-                    model_display = f"{model_display} ({storm_id.upper()})"
+                        storm_targets = [(d_s, c_s, storm_id_cfg)]
                 else:
-                    date_str, cycle_str = resolve_latest_complete_cycle(
+                    d_s, c_s = resolve_latest_complete_cycle(
                         model=model, model_cfg=mcfg, source_mgr=source_mgr,
                         hours_by_layer=hours_by_layer, pipeline_layers=pipeline_layers, now_utc=now_utc,
                         cycle_override=cycle_override, max_hour=eff_max_hour, progressive=progressive,
                     )
-                # Re-expand hours using the resolved cycle (e.g. HRRR 00/06/12/18z -> f48 vs hourly -> f18)
-                active_layers, hours_by_layer = get_model_layer_plan(
-                    settings, pipeline_layers, model, cycle=cycle_str, max_hour=eff_max_hour, layers_filter=layers
-                )
-                run_id = f"{date_str}_{cycle_str}z"
+                    storm_targets = [(d_s, c_s, None)]
 
-                pending_layers: List[str] = []
-                for lid in active_layers:
-                    hrs = hours_by_layer[lid]
-                    old_cyc = read_old_latest_cycle(eff_output_root, model, lid, region)
-                    if is_cycle_already_passed(eff_output_root, model, lid, region, run_id, len(hrs)):
-                        if update_pointers and (old_cyc == "none" or run_id > old_cyc):
-                            if not dry_run:
-                                sdir = eff_output_root / model / lid / region / "single" / run_id
-                                mdata = json.loads((sdir / "manifest.json").read_text())
-                                gnames = [s.get("selected_file") or s.get("file", f"{lid}_{s['segment']}.gif") for s in mdata.get("summary", {}).get("segments", [])]
-                                update_pointers_if_valid(eff_output_root, model, lid, region, run_id, [f"f{h:03d}.png" for h in hrs], gnames, mdata, True)
-                        results.append({
-                            "model": model, "layer": lid, "old_cycle": old_cyc, "new_cycle": run_id,
-                            "status": "SKIPPED (already passed)", "reason": "", "dl_s": 0.0, "ren_s": 0.0, "gif_s": 0.0,
-                        })
-                    else:
-                        pending_layers.append(lid)
-                        est_mb_total += len(hrs) * (1.6 if model == "hrrr" else 0.7)
+                for date_str, cycle_str, storm_id in storm_targets:
+                    ctx_key = f"{model}:{storm_id}" if storm_id else model
+                    model_path = f"{model}/{storm_id}" if storm_id else model
+                    base_model_display = mcfg.get("name", model.upper())
+                    eff_model_display = f"{base_model_display} ({storm_id.upper()})" if storm_id else base_model_display
 
-                if dry_run:
-                    for lid in pending_layers:
+                    # Re-expand hours using the resolved cycle (e.g. HRRR 00/06/12/18z -> f48 vs hourly -> f18)
+                    active_layers, hours_by_layer = get_model_layer_plan(
+                        settings, pipeline_layers, model, cycle=cycle_str, max_hour=eff_max_hour, layers_filter=layers
+                    )
+                    run_id = f"{date_str}_{cycle_str}z"
+
+                    avail_set: Optional[set[int]] = None
+                    if progressive:
+                        all_hrs_cyc = sorted({h for hrs in hours_by_layer.values() for h in hrs})
+                        avail_set = set()
+                        for hh in all_hrs_cyc:
+                            ok_h, _ = source_mgr.check_availability(
+                                idx_pat.format(date=date_str, cycle=cycle_str, hour=hh, storm=storm_id or "")
+                            )
+                            if ok_h:
+                                avail_set.add(hh)
+
+                    pending_layers: List[str] = []
+                    for lid in active_layers:
                         hrs = hours_by_layer[lid]
-                        old_cyc = read_old_latest_cycle(eff_output_root, model, lid, region)
-                        results.append({
-                            "model": model, "layer": lid, "old_cycle": old_cyc, "new_cycle": run_id,
-                            "status": f"WOULD_BUILD ({len(hrs)}f)", "reason": "", "dl_s": 0.0, "ren_s": 0.0, "gif_s": 0.0,
-                        })
-                    continue
-
-                if not pending_layers:
-                    continue
-
-                bounds = reg_cfg["bounds"]
-                pad = 25.0
-                lat_b = (max(-90.0, bounds["lat_min"] - pad), min(90.0, bounds["lat_max"] + pad)) if model == "gfs" else None
-                lon_b = (bounds["lon_min"] - pad, bounds["lon_max"] + pad) if model == "gfs" else None
-                dm = DownloadManager(source_manager=source_mgr, raw_cache_dir=raw_dir)
-
-                # Gather unique GRIB queries per hour across all pending layers of this model
-                q_by_h: Dict[int, Dict[Tuple[str, Optional[str], Optional[str]], Dict[str, Any]]] = {}
-                hour_dependents: Dict[int, set[Tuple[str, str]]] = {}
-
-                for lid in pending_layers:
-                    lcfg = pipeline_layers[lid]
-                    hrs = hours_by_layer[lid]
-                    old_cyc = read_old_latest_cycle(eff_output_root, model, lid, region)
-                    sdir = eff_output_root / model / lid / region / "single" / run_id
-                    gdir = eff_output_root / model / lid / region / "gif" / run_id
-                    sdir.mkdir(parents=True, exist_ok=True)
-                    gdir.mkdir(parents=True, exist_ok=True)
-
-                    frame_deps: Dict[int, List[int]] = {}
-                    frames_done_pre: Dict[int, Path] = {}
-                    frames_sub_pre: set[int] = set()
-                    for h in hrs:
-                        existing_png = sdir / f"f{h:03d}.png"
-                        if existing_png.exists() and validate_single_frame(existing_png):
-                            frames_done_pre[h] = existing_png
-                            frames_sub_pre.add(h)
-                            continue
-                        deps = _required_hours_for_frame(model, lcfg, h)
-                        frame_deps[h] = deps
-                        for dh in deps:
-                            hour_dependents.setdefault(dh, set()).add((model, lid))
-                        for q in required_queries_for_layer_hour(model, lid, lcfg, h):
-                            target_h = int(q.pop("__extra_hour", h))
-                            key = (q["var"], q["level"], q.get("ftime"))
-                            q_by_h.setdefault(target_h, {})[key] = q
-
-                    check_hrs, vqc_deps = _required_hours_for_value_qc(model, lcfg, hrs, all_frames=value_qc_all_frames)
-                    for dh in vqc_deps:
-                        hour_dependents.setdefault(dh, set()).add((model, lid))
-
-                    # Define expected GIF segments upfront so each segment queues as soon as its frames finish
-                    seg_specs: List[Tuple[str, List[int]]] = []
-                    if len(hrs) > 1:
-                        is_seg = bool((lcfg.get("hours") or {}).get(model, {}).get("segmented", False))
-                        if is_seg and mcfg.get("forecast_schedule", {}).get("animation_segments"):
-                            hrs_set = set(hrs)
-                            for seg in mcfg["forecast_schedule"]["animation_segments"]:
-                                sf_hrs = [hh for hh in range(seg["start_hour"], seg["end_hour"] + 1, seg["step"]) if hh in hrs_set]
-                                if sf_hrs:
-                                    seg_specs.append((seg["name"], sf_hrs))
+                        old_cyc = read_old_latest_cycle(eff_output_root, model_path, lid, region)
+                        if is_cycle_already_passed(eff_output_root, model_path, lid, region, run_id, len(hrs)):
+                            if update_pointers and (old_cyc == "none" or run_id > old_cyc):
+                                if not dry_run:
+                                    sdir = eff_output_root / model_path / lid / region / "single" / run_id
+                                    mdata = json.loads((sdir / "manifest.json").read_text())
+                                    gnames = [s.get("selected_file") or s.get("file", f"{lid}_{s['segment']}.gif") for s in mdata.get("summary", {}).get("segments", [])]
+                                    update_pointers_if_valid(eff_output_root, model_path, lid, region, run_id, [f"f{h:03d}.png" for h in hrs], gnames, mdata, True)
+                            results.append({
+                                "model": model, "layer": lid, "old_cycle": old_cyc, "new_cycle": run_id,
+                                "storm_id": storm_id,
+                                "status": "SKIPPED (already passed)", "reason": "", "dl_s": 0.0, "ren_s": 0.0, "gif_s": 0.0,
+                            })
                         else:
-                            seg_specs.append((f"f{hrs[0]:03d}-f{hrs[-1]:03d}", list(hrs)))
+                            pending_layers.append(lid)
+                            est_mb_total += len(hrs) * (1.77 if model == "hrrr" else (1.98 if model.startswith("hafs") else 0.18))
 
-                    layer_specs_for_overlays.append({
-                        "model": model, "model_display": model_display, "region": region, "reg_cfg": reg_cfg, "lcfg": lcfg
-                    })
-                    layer_states[(model, lid)] = {
+                    if dry_run:
+                        for lid in pending_layers:
+                            hrs = hours_by_layer[lid]
+                            old_cyc = read_old_latest_cycle(eff_output_root, model_path, lid, region)
+                            results.append({
+                                "model": model, "layer": lid, "old_cycle": old_cyc, "new_cycle": run_id,
+                                "storm_id": storm_id,
+                                "status": f"WOULD_BUILD ({len(hrs)}f)", "reason": "", "dl_s": 0.0, "ren_s": 0.0, "gif_s": 0.0,
+                            })
+                        continue
+
+                    if not pending_layers:
+                        continue
+
+                    bounds = reg_cfg["bounds"]
+                    pad = 25.0
+                    lat_b = (max(-90.0, bounds["lat_min"] - pad), min(90.0, bounds["lat_max"] + pad)) if model == "gfs" else None
+                    lon_b = (bounds["lon_min"] - pad, bounds["lon_max"] + pad) if model == "gfs" else None
+                    dm = DownloadManager(source_manager=source_mgr, raw_cache_dir=raw_dir)
+
+                    # Gather unique GRIB queries per hour across all pending layers of this model/storm
+                    q_by_h: Dict[int, Dict[Tuple[str, Optional[str], Optional[str]], Dict[str, Any]]] = {}
+                    hour_dependents: Dict[int, set[Tuple[str, str]]] = {}
+
+                    for lid in pending_layers:
+                        lcfg = pipeline_layers[lid]
+                        hrs = hours_by_layer[lid]
+                        old_cyc = read_old_latest_cycle(eff_output_root, model_path, lid, region)
+                        sdir = eff_output_root / model_path / lid / region / "single" / run_id
+                        gdir = eff_output_root / model_path / lid / region / "gif" / run_id
+                        sdir.mkdir(parents=True, exist_ok=True)
+                        gdir.mkdir(parents=True, exist_ok=True)
+
+                        if avail_set is not None:
+                            avail_hrs = [h for h in hrs if set(_required_hours_for_frame(model, lcfg, h)).issubset(avail_set)]
+                        else:
+                            avail_hrs = list(hrs)
+                        is_partial = len(avail_hrs) < len(hrs)
+
+                        frame_deps: Dict[int, List[int]] = {}
+                        frames_done_pre: Dict[int, Path] = {}
+                        frames_sub_pre: set[int] = set()
+                        for h in avail_hrs:
+                            existing_png = sdir / f"f{h:03d}.png"
+                            if existing_png.exists() and validate_single_frame(existing_png):
+                                frames_done_pre[h] = existing_png
+                                frames_sub_pre.add(h)
+                                continue
+                            deps = _required_hours_for_frame(model, lcfg, h)
+                            frame_deps[h] = deps
+                            for dh in deps:
+                                hour_dependents.setdefault(dh, set()).add((ctx_key, lid))
+                            for q in required_queries_for_layer_hour(model, lid, lcfg, h):
+                                target_h = int(q.pop("__extra_hour", h))
+                                key = (q["var"], q["level"], q.get("ftime"))
+                                q_by_h.setdefault(target_h, {})[key] = q
+
+                        check_hrs, vqc_deps = _required_hours_for_value_qc(model, lcfg, avail_hrs or hrs, all_frames=value_qc_all_frames)
+                        if avail_hrs:
+                            for dh in vqc_deps:
+                                hour_dependents.setdefault(dh, set()).add((ctx_key, lid))
+                                for q in required_queries_for_layer_hour(model, lid, lcfg, dh):
+                                    target_h = int(q.pop("__extra_hour", dh))
+                                    key = (q["var"], q["level"], q.get("ftime"))
+                                    q_by_h.setdefault(target_h, {})[key] = q
+                        else:
+                            vqc_deps = []
+
+                        # Define expected GIF segments upfront so each segment queues as soon as its frames finish
+                        seg_specs: List[Tuple[str, List[int]]] = []
+                        if len(hrs) > 1 and not is_partial:
+                            is_seg = bool((lcfg.get("hours") or {}).get(model, {}).get("segmented", False))
+                            if is_seg and mcfg.get("forecast_schedule", {}).get("animation_segments"):
+                                hrs_set = set(hrs)
+                                for seg in mcfg["forecast_schedule"]["animation_segments"]:
+                                    sf_hrs = [hh for hh in range(seg["start_hour"], seg["end_hour"] + 1, seg["step"]) if hh in hrs_set]
+                                    if sf_hrs:
+                                        seg_specs.append((seg["name"], sf_hrs))
+                            else:
+                                seg_specs.append((f"f{hrs[0]:03d}-f{hrs[-1]:03d}", list(hrs)))
+
+                        layer_specs_for_overlays.append({
+                            "model": model, "model_display": eff_model_display, "region": region, "reg_cfg": reg_cfg, "lcfg": lcfg
+                        })
+                        layer_states[(ctx_key, lid)] = {
+                            "ctx_key": ctx_key,
+                            "model": model,
+                            "model_path": model_path,
+                            "layer": lid,
+                            "lcfg": lcfg,
+                            "hrs": list(hrs),
+                            "avail_hrs": list(avail_hrs),
+                            "is_partial": is_partial,
+                            "expected_count": len(hrs),
+                            "old_cycle": old_cyc,
+                            "run_id": run_id,
+                            "date_str": date_str,
+                            "storm_id": storm_id,
+                            "region": region,
+                            "reg_cfg": reg_cfg,
+                            "model_display": eff_model_display,
+                            "base_model_display": base_model_display,
+                            "cycle_str": cycle_str,
+                            "sdir": sdir,
+                            "gdir": gdir,
+                            "lat_b": lat_b,
+                            "lon_b": lon_b,
+                            "frame_deps": frame_deps,
+                            "vqc_deps": vqc_deps,
+                            "seg_specs": seg_specs,
+                            "frames_submitted": frames_sub_pre,
+                            "frames_done": frames_done_pre,       # h -> Path
+                            "grid_bounds_by_hour": {},
+                            "vqc_submitted": False if avail_hrs else True,
+                            "vqc_result": None if avail_hrs else {"status": "PASS", "frames_checked": 0, "points_compared": 0, "max_diff": 0.0, "tolerance": 1e-3, "per_frame_diffs": {}},
+                            "segs_submitted": set(), # seg_idx
+                            "segs_done": {},         # seg_idx -> result dict
+                            "failed_reason": None,
+                            "finalized": False,
+                            "ren_cpu_s": 0.0,
+                            "gif_cpu_s": 0.0,
+                        }
+
+                    model_contexts[ctx_key] = {
                         "model": model,
-                        "layer": lid,
-                        "lcfg": lcfg,
-                        "hrs": list(hrs),
-                        "expected_count": len(hrs),
-                        "old_cycle": old_cyc,
-                        "run_id": run_id,
-                        "storm_id": storm_id,
-                        "region": region,
-                        "reg_cfg": reg_cfg,
-                        "model_display": model_display,
+                        "mcfg": mcfg,
+                        "date_str": date_str,
                         "cycle_str": cycle_str,
-                        "sdir": sdir,
-                        "gdir": gdir,
-                        "lat_b": lat_b,
-                        "lon_b": lon_b,
-                        "frame_deps": frame_deps,
-                        "vqc_deps": vqc_deps,
-                        "seg_specs": seg_specs,
-                        "frames_submitted": frames_sub_pre,
-                        "frames_done": frames_done_pre,       # h -> Path
-                        "grid_bounds_by_hour": {},
-                        "vqc_submitted": False,
-                        "vqc_result": None,
-                        "segs_submitted": set(), # seg_idx
-                        "segs_done": {},         # seg_idx -> result dict
-                        "failed_reason": None,
-                        "finalized": False,
-                        "ren_cpu_s": 0.0,
-                        "gif_cpu_s": 0.0,
+                        "storm_id": storm_id,
+                        "dm": dm,
+                        "q_by_h": q_by_h,
+                        "hour_dependents": hour_dependents,
+                        "downloaded": {},
+                        "ready_hours": set(),
+                        "dl_t0": None,
+                        "dl_total_s": 0.0,
+                        "dl_pending_count": len(q_by_h),
+                        "pending_layers_count": len(pending_layers),
                     }
-
-                model_contexts[model] = {
-                    "mcfg": mcfg,
-                    "date_str": date_str,
-                    "cycle_str": cycle_str,
-                    "storm_id": storm_id,
-                    "dm": dm,
-                    "q_by_h": q_by_h,
-                    "hour_dependents": hour_dependents,
-                    "downloaded": {},
-                    "ready_hours": set(),
-                    "dl_t0": None,
-                    "dl_total_s": 0.0,
-                    "dl_pending_count": len(q_by_h),
-                    "pending_layers_count": len(pending_layers),
-                }
 
             except Exception as me:
                 logger.exception("Model %s failed: %s", model, me)
@@ -1365,8 +1507,9 @@ def run_latest(
         # 2. Build static overlays ONCE safely in coordinator before workers start
         base_overlay_s = _prebuild_static_overlays(layer_specs_for_overlays, settings)
 
-        def _download_hour_job(model_name: str, hr: int, qs_dict: Dict[Tuple[str, Optional[str], Optional[str]], Dict[str, Any]]):
-            ctx = model_contexts[model_name]
+        def _download_hour_job(ctx_key: str, hr: int, qs_dict: Dict[Tuple[str, Optional[str], Optional[str]], Dict[str, Any]]):
+            ctx = model_contexts[ctx_key]
+            model_name = ctx["model"]
             dm_inst: DownloadManager = ctx["dm"]
             mcfg_m = ctx["mcfg"]
             d_s = ctx["date_str"]
@@ -1375,40 +1518,45 @@ def run_latest(
             grib_rel = mcfg_m["file_patterns"]["grib"].format(date=d_s, cycle=c_s, hour=hr, storm=st_s)
             idx_rel = mcfg_m["file_patterns"]["index"].format(date=d_s, cycle=c_s, hour=hr, storm=st_s)
             qs_list = list(qs_dict.values())
+            cache_model = f"{model_name}_{st_s}" if st_s else model_name
             paths_map = dm_inst.download_hour_fields(
-                model=model_name, date=d_s, cycle=c_s, forecast_hour=hr,
+                model=cache_model, date=d_s, cycle=c_s, forecast_hour=hr,
                 relative_grib_path=grib_rel, relative_idx_path=idx_rel, queries=qs_list,
             )
             res_hr: Dict[Tuple[str, str, Optional[str]], Path] = {}
             for q in qs_list:
-                fname = DownloadManager.build_cache_filename(model_name, d_s, c_s, hr, q["var"], q["level"], tag=q.get("tag"))
-                cpath = dm_inst._get_hour_cache_dir(model_name, d_s, c_s) / fname
+                fname = DownloadManager.build_cache_filename(cache_model, d_s, c_s, hr, q["var"], q["level"], tag=q.get("tag"))
+                cpath = dm_inst._get_hour_cache_dir(cache_model, d_s, c_s) / fname
                 if not cpath.exists():
                     cpath = paths_map[(q["var"], q["level"])]
                 res_hr[(q["var"], q["level"], q.get("ftime"))] = cpath
-            return model_name, hr, res_hr
+            return ctx_key, hr, res_hr
 
         def _maybe_finalize_layer(lk: Tuple[str, str]) -> None:
             st = layer_states[lk]
             if st["finalized"]:
                 return
 
+            ctx_key = st["ctx_key"]
             model_name = st["model"]
+            model_path = st["model_path"]
             lid = st["layer"]
-            ctx = model_contexts[model_name]
+            ctx = model_contexts[ctx_key]
             dl_s = ctx["dl_total_s"] / max(1, ctx["pending_layers_count"])
 
             if st["failed_reason"] is not None:
-                # Only finalize once no active futures remain for this layer, OR immediately if failed
                 st["finalized"] = True
                 results.append({
                     "model": model_name, "layer": lid, "old_cycle": st["old_cycle"], "new_cycle": st["run_id"],
+                    "storm_id": st.get("storm_id"),
                     "status": "FAILED", "reason": str(st["failed_reason"])[:80],
                     "dl_s": dl_s, "ren_s": st["ren_cpu_s"], "gif_s": st["gif_cpu_s"],
                 })
                 return
 
-            all_frames_done = len(st["frames_done"]) == st["expected_count"]
+            avail_hrs = st["avail_hrs"]
+            is_partial = st["is_partial"]
+            all_frames_done = len(st["frames_done"]) == len(avail_hrs)
             all_segs_done = len(st["segs_done"]) == len(st["seg_specs"])
             vqc_done = st["vqc_result"] is not None
             if not (all_frames_done and all_segs_done and vqc_done):
@@ -1417,16 +1565,16 @@ def run_latest(
             st["finalized"] = True
             lcfg = st["lcfg"]
             hrs = st["hrs"]
-            frames = [st["frames_done"][h] for h in hrs]
+            frames = [st["frames_done"][h] for h in avail_hrs]
             val_qc = st["vqc_result"]
             val_ok = val_qc["status"] == "PASS"
 
             gif_or_single_ok = True
             segments_meta: List[Dict[str, Any]] = []
             gif_names: List[str] = []
-            if len(frames) == 1:
+            if len(frames) == 1 and not is_partial:
                 gif_or_single_ok = validate_single_frame(frames[0])
-            else:
+            elif not is_partial:
                 for idx in range(len(st["seg_specs"])):
                     sr = st["segs_done"][idx]
                     segments_meta.append(sr["seg_meta"])
@@ -1435,6 +1583,7 @@ def run_latest(
                         gif_or_single_ok = False
 
             all_qc_passed = gif_or_single_ok and val_ok
+            manifest_status = "partial" if is_partial else ("complete" if all_qc_passed else "qc_failed")
             manifest = {
                 "summary": {
                     "model": model_name,
@@ -1442,12 +1591,12 @@ def run_latest(
                     "region": st["region"],
                     "run_id": st["run_id"],
                     "storm_id": st.get("storm_id"),
-                    "palette_confirmation": model_contexts[model_name]["mcfg"].get("palette_confirmation", "verified"),
-                    "status": "complete" if all_qc_passed else "qc_failed",
+                    "palette_confirmation": model_contexts[ctx_key]["mcfg"].get("palette_confirmation", "verified"),
+                    "status": manifest_status,
                     "frames_expected": len(hrs),
                     "frames_succeeded": len(frames),
                     "frames_failed": 0 if all_qc_passed else 1,
-                    "qc_passed": all_qc_passed,
+                    "qc_passed": (all_qc_passed and not is_partial),
                     "gif_or_single_qc": "PASS" if gif_or_single_ok else "FAIL",
                     "single_frame_qc_rule": "PNG exists >= 50KB, RGB >= 900x600, std > 5.0, Value QC <= 0.001" if len(frames) == 1 else "GIF validate_gif on selected file",
                     "value_qc": val_qc,
@@ -1458,9 +1607,12 @@ def run_latest(
                     "segments": segments_meta,
                 }
             }
-            if update_pointers:
+            if is_partial:
+                (st["sdir"] / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+                status_str = "PARTIAL"
+            elif update_pointers:
                 advanced = update_pointers_if_valid(
-                    eff_output_root, model_name, lid, st["region"], st["run_id"],
+                    eff_output_root, model_path, lid, st["region"], st["run_id"],
                     [f.name for f in frames], gif_names, manifest, all_qc_passed,
                 )
                 status_str = "UPDATED" if advanced else ("QC_FAILED" if not all_qc_passed else "KEPT_NEWER")
@@ -1469,43 +1621,45 @@ def run_latest(
                 status_str = "VERIFIED (review)" if all_qc_passed else "QC_FAILED"
             results.append({
                 "model": model_name, "layer": lid, "old_cycle": st["old_cycle"], "new_cycle": st["run_id"],
+                "storm_id": st.get("storm_id"),
                 "status": status_str, "reason": "" if all_qc_passed else "QC failed",
                 "dl_s": dl_s, "ren_s": st["ren_cpu_s"], "gif_s": st["gif_cpu_s"],
             })
 
-        # 3. Execute single shared ProcessPoolExecutor + bounded ThreadPoolExecutor DAG
+        # 3. Execute separate render ProcessPoolExecutor + GIF ProcessPoolExecutor + bounded ThreadPoolExecutor DAG
         pool_cls = _InlineExecutor if in_process else ProcessPoolExecutor
         pool_kwargs = {} if in_process else {
             "max_workers": eff_workers,
             "initializer": _worker_init,
             "initargs": (omp_threads, str(project_root)),
         }
+        gif_pool_kwargs = {} if in_process else {
+            "max_workers": eff_gif_workers,
+            "initializer": _worker_init,
+            "initargs": (omp_threads, str(project_root)),
+        }
 
         peak_total_rss_mib = 0.0
         known_pids: set[int] = {os.getpid()}
+        worker_peak_rss_by_pid: Dict[int, float] = {}
 
-        with ThreadPoolExecutor(max_workers=dl_threads) as dl_pool, pool_cls(**pool_kwargs) as proc_pool:
+        with ThreadPoolExecutor(max_workers=dl_threads) as dl_pool, pool_cls(**pool_kwargs) as proc_pool, pool_cls(**gif_pool_kwargs) as gif_pool:
             active_futures: Dict[Any, Tuple[str, Any]] = {}
 
-            # Queue all per-hour downloads cleanly across models
-            for model_name, ctx in model_contexts.items():
-                ctx["dl_t0"] = time.perf_counter()
-                for hr, qd in sorted(ctx["q_by_h"].items()):
-                    fut = dl_pool.submit(_download_hour_job, model_name, hr, qd)
-                    active_futures[fut] = ("dl", (model_name, hr))
-
-            def _submit_ready_for_model(model_name: str) -> None:
-                ctx = model_contexts[model_name]
+            # Queue all per-hour downloads cleanly across models (or submit ready layers if all frames pre-exist)
+            def _submit_ready_for_model(ctx_key: str) -> None:
+                ctx = model_contexts[ctx_key]
                 ready = ctx["ready_hours"]
                 for lk, st in layer_states.items():
-                    if lk[0] != model_name or st["failed_reason"] is not None or st["finalized"]:
+                    if lk[0] != ctx_key or st["failed_reason"] is not None or st["finalized"]:
                         continue
+                    model_name = st["model"]
                     # Value QC submission once required hours are ready
                     if not st["vqc_submitted"] and set(st["vqc_deps"]).issubset(ready):
                         st["vqc_submitted"] = True
                         vjob = {
                             "model": model_name, "layer": st["layer"], "lcfg": st["lcfg"],
-                            "hrs": st["hrs"],
+                            "hrs": st["avail_hrs"],
                             "downloaded": {dh: ctx["downloaded"][dh] for dh in st["vqc_deps"]},
                             "lat_b": st["lat_b"], "lon_b": st["lon_b"],
                             "all_frames": value_qc_all_frames,
@@ -1513,8 +1667,10 @@ def run_latest(
                         vfut = proc_pool.submit(_value_qc_task, vjob)
                         active_futures[vfut] = ("vqc", lk)
 
+                    _submit_ready_segments(lk)
+
                     # Frame render submission for every ready hour
-                    for h in st["hrs"]:
+                    for h in st["avail_hrs"]:
                         if h in st["frames_submitted"]:
                             continue
                         deps = st["frame_deps"][h]
@@ -1530,17 +1686,21 @@ def run_latest(
                                 "lon_b": st["lon_b"],
                                 "hour_paths": {dh: ctx["downloaded"][dh] for dh in deps},
                                 "dest_png": str(st["sdir"] / f"f{h:03d}.png"),
+                                "date_str": st["date_str"],
                                 "cycle_str": st["cycle_str"],
+                                "storm_id": st.get("storm_id"),
                                 "colortables": settings.colortables,
                                 "branding": settings.branding,
                                 "model_display": st["model_display"],
+                                "base_model_display": st["base_model_display"],
+                                "subtitle_tag": f"Storm {st['storm_id'].upper()}" if st.get("storm_id") else None,
                             }
                             ffut = proc_pool.submit(_render_frame_task, fjob)
-                            active_futures[ffut] = ("frame", (model_name, st["layer"], h))
+                            active_futures[ffut] = ("frame", (ctx_key, st["layer"], h))
 
             def _submit_ready_segments(lk: Tuple[str, str]) -> None:
                 st = layer_states[lk]
-                if st["failed_reason"] is not None or st["finalized"]:
+                if st["failed_reason"] is not None or st["finalized"] or st["is_partial"]:
                     return
                 for seg_idx, (seg_name, seg_hrs) in enumerate(st["seg_specs"]):
                     if seg_idx in st["segs_submitted"]:
@@ -1557,9 +1717,19 @@ def run_latest(
                             "colortable_key": st["lcfg"]["colortable"],
                             "colortables": settings.colortables,
                             "gif_qc": settings.app.get("gif_qc", {}),
+                            "gif_target_width": st["lcfg"].get("gif_target_width"),
                         }
-                        gfut = proc_pool.submit(_gif_segment_task, gjob)
-                        active_futures[gfut] = ("gif", (st["model"], st["layer"], seg_idx))
+                        gfut = gif_pool.submit(_gif_segment_task, gjob)
+                        active_futures[gfut] = ("gif", (st["ctx_key"], st["layer"], seg_idx))
+
+            for ctx_key, ctx in model_contexts.items():
+                ctx["dl_t0"] = time.perf_counter()
+                if ctx["q_by_h"]:
+                    for hr, qd in sorted(ctx["q_by_h"].items()):
+                        fut = dl_pool.submit(_download_hour_job, ctx_key, hr, qd)
+                        active_futures[fut] = ("dl", (ctx_key, hr))
+                else:
+                    _submit_ready_for_model(ctx_key)
 
             # Main event loop
             last_rss_check = 0.0
@@ -1591,7 +1761,10 @@ def run_latest(
                         st = layer_states[lk]
                         try:
                             res = fut.result()
-                            known_pids.add(int(res["pid"]))
+                            pid = int(res["pid"])
+                            known_pids.add(pid)
+                            if "rss_mib" in res and pid != os.getpid():
+                                worker_peak_rss_by_pid[pid] = max(worker_peak_rss_by_pid.get(pid, 0.0), float(res["rss_mib"]))
                             st["frames_done"][h] = Path(res["dest_png"])
                             st["grid_bounds_by_hour"][int(h)] = res.get("grid_bounds")
                             st["ren_cpu_s"] += float(res["elapsed_s"])
@@ -1607,7 +1780,10 @@ def run_latest(
                         st = layer_states[lk]
                         try:
                             res = fut.result()
-                            known_pids.add(int(res["pid"]))
+                            pid = int(res["pid"])
+                            known_pids.add(pid)
+                            if "rss_mib" in res and pid != os.getpid():
+                                worker_peak_rss_by_pid[pid] = max(worker_peak_rss_by_pid.get(pid, 0.0), float(res["rss_mib"]))
                             st["vqc_result"] = res["value_qc"]
                             _maybe_finalize_layer(lk)
                         except Exception as exc:
@@ -1621,7 +1797,10 @@ def run_latest(
                         st = layer_states[lk]
                         try:
                             res = fut.result()
-                            known_pids.add(int(res["pid"]))
+                            pid = int(res["pid"])
+                            known_pids.add(pid)
+                            if "rss_mib" in res and pid != os.getpid():
+                                worker_peak_rss_by_pid[pid] = max(worker_peak_rss_by_pid.get(pid, 0.0), float(res["rss_mib"]))
                             st["segs_done"][seg_idx] = res
                             st["gif_cpu_s"] += float(res["elapsed_s"])
                             _maybe_finalize_layer(lk)
@@ -1646,7 +1825,8 @@ def run_latest(
         ot1 = os.times()
         cpu_time_s = (ot1.user - ot0.user) + (ot1.system - ot0.system) + (ot1.children_user - ot0.children_user) + (ot1.children_system - ot0.children_system)
         self_peak_mib = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1048576.0
-        peak_rss_mib = max(peak_total_rss_mib, self_peak_mib)
+        reported_workers_rss = sum(worker_peak_rss_by_pid.values()) + self_peak_mib
+        peak_rss_mib = max(peak_total_rss_mib, reported_workers_rss)
 
         return {
             "dry_run": dry_run,
@@ -1654,6 +1834,8 @@ def run_latest(
             "est_mb_needed": round(est_mb_total, 1),
             "retention_preview": ret_preview,
             "workers": eff_workers,
+            "gif_workers": eff_gif_workers,
+            "loop_workers": eff_loop_workers,
             "memory_limit_mb": max_memory_mb,
             "base_overlay_s": round(base_overlay_s, 2),
             "wall_clock_s": round(wall_clock_s, 2),

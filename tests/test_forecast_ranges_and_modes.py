@@ -87,3 +87,112 @@ def test_idempotent_skip_and_verify_vs_full_isolation(tmp_path: Path):
 
     assert update_pointers_if_valid(tmp_path, "gfs", "temperature_2m", "CONUS_mercator", run_id, ["f000.png", "f003.png"], [], manifest, True) is True
     assert (sdir.parent / "latest.json").exists()
+
+
+def test_plan_hafs_per_storm_multiplier():
+    p1 = build_execution_plan(ROOT, models=["hafsa"], mode="full", max_storms=1)
+    p3 = build_execution_plan(ROOT, models=["hafsa"], mode="full", max_storms=3)
+    assert p3["total_pngs"] == 3 * p1["total_pngs"]
+    assert abs(p3["est_dl_mb"] - 3 * p1["est_dl_mb"]) <= 0.3
+    assert p1["rows"][0]["dl_basis"] == "measured_raw_grib"
+    assert p1["rows"][0]["cpu_basis"] == "assumed_benchmark"
+
+
+def test_progressive_partial_cycle_then_complete(tmp_path: Path, monkeypatch):
+    """Simulate partial cycle (0..12h) -> partial manifest & no latest.json; then full -> skips earlier & advances latest.json."""
+    from datetime import datetime, timezone
+    from PIL import Image
+    import weather_pipeline.pipeline.latest_runner as lr
+
+    run_date = "20261130"
+    run_cyc = "00"
+    run_id = f"{run_date}_{run_cyc}z"
+    available_hours = {0, 3, 6, 9, 12}
+    rendered_calls = []
+
+    def fake_check_avail(self, rel_path: str):
+        for h in range(0, 25, 3):
+            if f"f{h:03d}" in rel_path:
+                return (h in available_hours), "mock"
+        return False, "mock"
+
+    def fake_download_hour(self, model, date, cycle, forecast_hour, relative_grib_path, relative_idx_path, queries):
+        out = {}
+        cdir = self._get_hour_cache_dir(model, date, cycle)
+        cdir.mkdir(parents=True, exist_ok=True)
+        for q in queries:
+            p = cdir / f"mock_f{forecast_hour:03d}_{q['var']}.grib2"
+            p.write_bytes(b"grib")
+            out[(q["var"], q["level"])] = p
+        return out
+
+    def fake_render_task(job):
+        rendered_calls.append(job["hour"])
+        dest = Path(job["dest_png"])
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        # Create valid PNG >= 50KB with std > 5.0
+        import numpy as np
+        arr = np.random.RandomState(job["hour"]).randint(0, 255, (650, 950, 3), dtype=np.uint8)
+        Image.fromarray(arr).save(dest)
+        return {"model": job["model"], "layer": job["layer"], "hour": job["hour"], "dest_png": str(dest), "grid_bounds": {}, "elapsed_s": 0.01, "pid": 1}
+
+    def fake_vqc_task(job):
+        return {"model": job["model"], "layer": job["layer"], "value_qc": {"status": "PASS", "frames_checked": len(job["hrs"]), "points_compared": 8, "max_diff": 0.0, "tolerance": 0.001, "per_frame_diffs": {}}, "elapsed_s": 0.01, "pid": 1}
+
+    def fake_gif_task(job):
+        gdir = Path(job["gdir"])
+        gdir.mkdir(parents=True, exist_ok=True)
+        gname = f"{job['layer']}_{job['segment']}.gif"
+        (gdir / gname).write_bytes(b"GIF89a")
+        return {"model": job["model"], "layer": job["layer"], "seg_idx": job["seg_idx"], "selected_name": gname, "seg_meta": {"segment": job["segment"], "selected_file": gname, "qc_passed": True}, "qc_ok": True, "elapsed_s": 0.01, "pid": 1}
+
+    monkeypatch.setattr(lr.SourceManager, "check_availability", fake_check_avail)
+    monkeypatch.setattr(lr.DownloadManager, "download_hour_fields", fake_download_hour)
+    monkeypatch.setattr(lr, "_prebuild_static_overlays", lambda *a, **kw: 0.0)
+    monkeypatch.setattr(lr, "_render_frame_task", fake_render_task)
+    monkeypatch.setattr(lr, "_value_qc_task", fake_vqc_task)
+    monkeypatch.setattr(lr, "_gif_segment_task", fake_gif_task)
+
+    # Mock GFS hour plan to 0..24 step 3 (9 frames) so test runs fast
+    orig_plan = lr.get_model_layer_plan
+    def fake_plan(settings, pipeline_layers, model, cycle=None, max_hour=None, layers_filter=None):
+        active, _ = orig_plan(settings, pipeline_layers, model, cycle=cycle, max_hour=24, layers_filter=layers_filter)
+        return active, {lid: [0, 3, 6, 9, 12, 15, 18, 21, 24] for lid in active}
+    monkeypatch.setattr(lr, "get_model_layer_plan", fake_plan)
+
+    out_root = tmp_path / "output"
+    raw_root = tmp_path / "raw"
+    now = datetime(2026, 11, 30, 6, 0, tzinfo=timezone.utc)
+
+    # 1. Partial cycle: only 0..12h available
+    rep1 = lr.run_latest(
+        ROOT, models=["gfs"], layers=["temperature_2m"], now_utc=now,
+        output_root=out_root, raw_cache_dir=raw_root, in_process=True,
+        mode="full", progressive=True, cycle_override="00",
+    )
+    assert rep1["results"][0]["status"] == "PARTIAL"
+    assert sorted(rendered_calls) == [0, 3, 6, 9, 12]
+    sdir = out_root / "gfs" / "temperature_2m" / "CONUS_mercator" / "single" / run_id
+    m1 = json.loads((sdir / "manifest.json").read_text())
+    assert m1["summary"]["status"] == "partial"
+    assert m1["summary"]["frames_succeeded"] == 5
+    assert m1["summary"]["frames_expected"] == 9
+    assert not (sdir.parent / "latest.json").exists()
+
+    # 2. Rest of cycle arrives: 15..24h now available; earlier 0..12h must be skipped
+    rendered_calls.clear()
+    available_hours.update({15, 18, 21, 24})
+    rep2 = lr.run_latest(
+        ROOT, models=["gfs"], layers=["temperature_2m"], now_utc=now,
+        output_root=out_root, raw_cache_dir=raw_root, in_process=True,
+        mode="full", progressive=True, cycle_override="00",
+    )
+    assert rep2["results"][0]["status"] == "UPDATED"
+    assert sorted(rendered_calls) == [15, 18, 21, 24]
+    m2 = json.loads((sdir / "manifest.json").read_text())
+    assert m2["summary"]["status"] == "complete"
+    assert m2["summary"]["frames_succeeded"] == 9
+    assert (sdir.parent / "latest.json").exists()
+    ptr = json.loads((sdir.parent / "latest.json").read_text())
+    assert ptr["run_id"] == run_id
+

@@ -36,7 +36,10 @@ def print_plan(plan: dict) -> None:
     for row in rows:
         print(fmt.format(*row))
     print(sep)
-    print(f"Total (primary cycle): {plan['total_pngs']} PNGs | ~{plan['est_dl_mb']} MB download | ~{plan['est_cpu_s']}s CPU (~{plan['est_cpu_s']/60:.1f} min)")
+    print(f"Total (primary cycle): {plan['total_pngs']} PNGs | ~{plan['est_dl_mb']} MiB download | ~{plan['est_cpu_s']}s CPU (~{plan['est_cpu_s']/60:.1f} min)")
+    if plan.get("notes"):
+        for note in plan["notes"]:
+            print(f"  Note: {note}")
 
 
 def print_summary(report: dict) -> None:
@@ -77,10 +80,24 @@ def main() -> None:
     parser.add_argument("--dry-run", action="store_true", help="Plan only; no downloads, writes, or deletes")
     parser.add_argument("--workers", type=int, default=None, help="Shared pool worker count (defaults to config/settings.yaml)")
     parser.add_argument("--output-root", type=str, default=None, help="Optional output root directory")
+    parser.add_argument("--storm", type=str, default=None, help="Optional HAFS storm ID (e.g. 97s) or model:storm")
+    parser.add_argument("--max-storms", type=int, default=None, help="Max HAFS storms per cycle (defaults to models.yaml)")
     args = parser.parse_args()
 
     models = [m.strip() for m in args.models.split(",") if m.strip()]
     layers = [l.strip() for l in args.layers.split(",") if l.strip()] if args.layers else None
+    storm_overrides = None
+    if args.storm:
+        storm_overrides = {}
+        for tok in args.storm.split(","):
+            tok = tok.strip()
+            if ":" in tok:
+                m_id, st_id = tok.split(":", 1)
+                storm_overrides[m_id.strip()] = st_id.strip().lower()
+            else:
+                for m_id in models:
+                    if m_id.startswith("hafs"):
+                        storm_overrides[m_id] = tok.lower()
     out_root = Path(args.output_root) if args.output_root else None
     report = run_latest(
         PROJECT_ROOT,
@@ -94,6 +111,8 @@ def main() -> None:
         plan_only=args.plan,
         cycle_override=args.cycle,
         progressive=args.progressive,
+        storm_overrides=storm_overrides,
+        max_storms=args.max_storms,
     )
     if args.plan:
         print_plan(report)

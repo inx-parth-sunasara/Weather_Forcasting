@@ -141,6 +141,8 @@ pipeline_layers:
     cbar_label: °F
     under_white: false
     show_station_numbers: true
+    gif_target_width:
+      gfs: 1200
     hours:
       gfs:
         start: 0
@@ -237,6 +239,7 @@ pipeline_layers:
     - 100
     cbar_label: '%'
     under_white: false
+    gif_target_width: 1200
     hours:
       gfs:
         start: 0
@@ -262,6 +265,7 @@ pipeline_layers:
     - 100
     cbar_label: '%'
     under_white: false
+    gif_target_width: 1200
     hours:
       gfs:
         start: 0
@@ -431,6 +435,7 @@ pipeline_layers:
     - 3.0
     cbar_label: in
     under_white: false
+    gif_target_width: 1200
     smooth_sigma:
       gfs: 1.8
       hrrr: 6.0
@@ -702,15 +707,6 @@ pipeline_layers:
       interval: 2
     barbs: null
     header_stats: false
-    hours:
-      hafsa:
-        start: 0
-        end: 24
-        step: 3
-      hafsb:
-        start: 0
-        end: 24
-        step: 3
   mslp_wind_10m:
     kind: mslp_wind_10m
     colortable: hafs_wind_kt
@@ -749,15 +745,6 @@ pipeline_layers:
       linewidth: 0.5
       color: '#1a1a1a'
     header_stats: true
-    hours:
-      hafsa:
-        start: 0
-        end: 24
-        step: 3
-      hafsb:
-        start: 0
-        end: 24
-        step: 3
   vort_850mb:
     kind: vort
     var: ABSV
@@ -796,12 +783,45 @@ pipeline_layers:
       linewidth: 0.5
       color: '#1a1a1a'
     header_stats: false
-    hours:
-      hafsa:
-        start: 0
-        end: 24
-        step: 3
-      hafsb:
-        start: 0
-        end: 24
-        step: 3
+  mslp_pwat:
+    name: MSLP & PWAT
+    kind: pwat_mslp
+    var: PWAT
+    level: entire atmosphere (considered as a single layer)
+    unit_scale: 1.0
+    mslp_var:
+      hafsa: PRMSL
+      hafsb: PRMSL
+    mslp_level: mean sea level
+    colortable: hafs_pwat_wind
+    title: '{model_display} ({storm}) MSLP [mb], PWAT [mm] & 850mb WIND [kt]'
+    cbar_ticks:
+    - 3
+    - 10
+    - 20
+    - 30
+    - 40
+    - 50
+    - 60
+    - 70
+    - 80
+    - 90
+    cbar_label: mm
+    vmax: 96.0
+    under_white: false
+    overlays:
+    - mslp_contours
+    - wind_barbs
+    contours:
+      var: PRMSL
+      unit: mb
+      interval: 4
+    barbs:
+      levels:
+      - 850 mb
+      mode: single
+      target_count: 18
+      length: 4.8
+      linewidth: 0.5
+      color: '#1a1a1a'
+    header_stats: false

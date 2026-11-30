@@ -1,8 +1,5 @@
-"""Data sources tier: interfaces and provider implementations."""
+"""Source adapters for specialized weather models (e.g. HAFS storm-following nests)."""
 
-from .base import BaseDataSource
-from .aws_s3 import AWSS3Source
-from .noaa_nomads import NOAANOMADSSource
-from .fallback import SourceManager
+from weather_pipeline.sources.hafs_adapter import HAFSAdapter
 
-__all__ = ["BaseDataSource", "AWSS3Source", "NOAANOMADSSource", "SourceManager"]
+__all__ = ["HAFSAdapter"]

@@ -385,6 +385,7 @@ models:
     coverage: storm_nest
     resolution: 0.02deg
     default_region: HAFS_storm
+    max_storms_per_cycle: 3
     stale_hours: 12.0
     latency_minutes: 120
     palette_confirmation: pending_client_confirmation
@@ -393,6 +394,7 @@ models:
     - refc_mslp
     - mslp_wind_10m
     - vort_850mb
+    - mslp_pwat
     sources:
       primary:
         type: noaa_nomads
@@ -425,6 +427,7 @@ models:
     coverage: storm_nest
     resolution: 0.02deg
     default_region: HAFS_storm
+    max_storms_per_cycle: 3
     stale_hours: 12.0
     latency_minutes: 120
     palette_confirmation: pending_client_confirmation
@@ -433,6 +436,7 @@ models:
     - refc_mslp
     - mslp_wind_10m
     - vort_850mb
+    - mslp_pwat
     sources:
       primary:
         type: noaa_nomads
