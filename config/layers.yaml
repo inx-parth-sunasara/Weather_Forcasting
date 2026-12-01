@@ -201,18 +201,19 @@ pipeline_layers:
     colortable: client_rh_850
     title: '{model_display} 850 MB RELATIVE HUMIDITY [%]'
     cbar_ticks:
-    - 0
-    - 10
-    - 20
-    - 30
-    - 40
-    - 50
-    - 60
-    - 70
-    - 80
-    - 90
-    - 100
+    - 5
+    - 15
+    - 25
+    - 35
+    - 45
+    - 55
+    - 65
+    - 75
+    - 85
+    - 95
+    - 99
     cbar_label: '%'
+    vmax: 100.0
     under_white: false
     hours:
       gfs:
@@ -226,18 +227,19 @@ pipeline_layers:
     colortable: client_rh_850
     title: '{model_display} 700 MB RELATIVE HUMIDITY [%]'
     cbar_ticks:
-    - 0
-    - 10
-    - 20
-    - 30
-    - 40
-    - 50
-    - 60
-    - 70
-    - 80
-    - 90
-    - 100
+    - 5
+    - 15
+    - 25
+    - 35
+    - 45
+    - 55
+    - 65
+    - 75
+    - 85
+    - 95
+    - 99
     cbar_label: '%'
+    vmax: 100.0
     under_white: false
     gif_target_width: 1200
     hours:
@@ -252,18 +254,19 @@ pipeline_layers:
     colortable: client_rh_850
     title: '{model_display} 500 MB RELATIVE HUMIDITY [%]'
     cbar_ticks:
-    - 0
-    - 10
-    - 20
-    - 30
-    - 40
-    - 50
-    - 60
-    - 70
-    - 80
-    - 90
-    - 100
+    - 5
+    - 15
+    - 25
+    - 35
+    - 45
+    - 55
+    - 65
+    - 75
+    - 85
+    - 95
+    - 99
     cbar_label: '%'
+    vmax: 100.0
     under_white: false
     gif_target_width: 1200
     hours:
@@ -296,6 +299,7 @@ pipeline_layers:
     - 95
     - 99
     cbar_label: '%'
+    vmax: 100.0
     under_white: false
     overlays:
     - mslp_contours
@@ -324,18 +328,19 @@ pipeline_layers:
     colortable: client_cloud_cover
     title: '{model_display} TOTAL CLOUD COVER [%]'
     cbar_ticks:
-    - 0
-    - 10
-    - 20
-    - 30
-    - 40
-    - 50
-    - 60
-    - 70
-    - 80
-    - 90
-    - 100
+    - 5
+    - 15
+    - 25
+    - 35
+    - 45
+    - 55
+    - 65
+    - 75
+    - 85
+    - 95
+    - 99
     cbar_label: '%'
+    vmax: 100.0
     under_white: false
     hours:
       gfs:
