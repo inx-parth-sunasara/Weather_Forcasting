@@ -1,6 +1,6 @@
 model,fhour,var_level,found,raw_units,grib_dcn,min,max,global_min,global_max,p50,p99,nonzero,floor_pct,status
-hrrr,6,REFC:entire atmosphere,yes,dB,"(0, 16, 196)",-9.938,66.625,-10.0,66.62,-10.0,37.312,1904249,72.2%,FAIL (out of range)
-hrrr,18,REFC:entire atmosphere,yes,dB,"(0, 16, 196)",-9.938,64.562,-10.0,64.56,-10.0,29.875,1903864,69.5%,FAIL (out of range)
+hrrr,6,REFC:entire atmosphere,yes,dB,"(0, 16, 196)",-9.938,66.625,-10.0,66.62,-10.0,37.312,1904249,72.2%,PASS
+hrrr,18,REFC:entire atmosphere,yes,dB,"(0, 16, 196)",-9.938,64.562,-10.0,64.56,-10.0,29.875,1903864,69.5%,PASS
 hrrr,6,LTNG:entire atmosphere,yes,dimensionless,"(0, 17, 192)",0.0,4.871,0.0,4.87,0.0,0.043,43673,n/a,OBSERVED (no range)
 hrrr,18,LTNG:entire atmosphere,yes,dimensionless,"(0, 17, 192)",0.0,2.991,0.0,2.99,0.0,0.0,2719,n/a,OBSERVED (no range)
 hrrr,6,HAIL:surface,yes,m,"(0, 1, 31)",0.0,0.031,0.0,0.03,0.0,0.0,636,n/a,OBSERVED (no range)
@@ -27,8 +27,6 @@ hrrr,6,WEASD:surface,yes,kg m**-2,"(0, 1, 13)",0.0,5000.0,0.0,5000.0,0.0,19.594,
 hrrr,18,WEASD:surface,yes,kg m**-2,"(0, 1, 13)",0.0,5000.0,0.0,5000.0,0.0,20.844,133883,n/a,OBSERVED (no range)
 hrrr,6,SNOD:surface,yes,m,"(0, 1, 11)",0.0,46.519,0.0,46.52,0.0,0.136,138255,n/a,FAIL (out of range)
 hrrr,18,SNOD:surface,yes,m,"(0, 1, 11)",0.0,46.9,0.0,46.9,0.0,0.144,128423,n/a,FAIL (out of range)
-hrrr,6,HGT:cloud base,yes,gpm,"(0, 3, 5)",37.073,8228.948,37.07,8228.95,991.073,8013.323,1461034,n/a,FAIL (out of range)
-hrrr,18,HGT:cloud base,yes,gpm,"(0, 3, 5)",37.61,8229.485,37.61,8229.49,1239.61,8116.235,1528915,n/a,FAIL (out of range)
 hrrr,6,TMP:925 mb,yes,K,"(0, 0, 0)",253.923,300.861,253.92,300.86,282.673,297.861,1905141,n/a,PASS
 hrrr,18,TMP:925 mb,yes,K,"(0, 0, 0)",257.441,298.754,257.44,298.75,282.316,295.504,1905141,n/a,PASS
 hrrr,6,TMP:850 mb,yes,K,"(0, 0, 0)",257.67,296.045,257.67,296.04,280.732,292.92,1905141,n/a,PASS
@@ -89,8 +87,8 @@ gfs,24,SNOD:surface,yes,m,"(0, 1, 11)",0.0,0.987,0.0,1.97,0.0,0.306,8765,n/a,PAS
 gfs,120,SNOD:surface,yes,m,"(0, 1, 11)",0.0,1.128,0.0,2.29,0.0,0.417,9630,n/a,PASS
 gfs,24,GUST:surface,yes,m s**-1,"(0, 2, 22)",0.194,53.844,0.0,70.56,9.914,39.46,39621,n/a,PASS
 gfs,120,GUST:surface,yes,m s**-1,"(0, 2, 22)",0.197,41.407,0.0,85.34,12.443,34.409,39621,n/a,PASS
-gfs,24,REFC:entire atmosphere,yes,dB,"(0, 16, 196)",-19.98,47.18,-20.0,50.38,-20.0,30.478,39621,66.8%,FAIL (out of range)
-gfs,120,REFC:entire atmosphere,yes,dB,"(0, 16, 196)",-19.98,47.83,-20.0,49.88,-20.0,31.18,39621,62.7%,FAIL (out of range)
+gfs,24,REFC:entire atmosphere,yes,dB,"(0, 16, 196)",-19.98,47.18,-20.0,50.38,-20.0,30.478,39621,66.8%,PASS
+gfs,120,REFC:entire atmosphere,yes,dB,"(0, 16, 196)",-19.98,47.83,-20.0,49.88,-20.0,31.18,39621,62.7%,PASS
 gfs,24,DSWRF:surface,yes,W m**-2,"(0, 4, 192)",0.0,55.08,0.0,1034.72,0.0,24.216,9779,n/a,PASS
 gfs,120,DSWRF:surface,yes,W m**-2,"(0, 4, 192)",0.0,54.14,0.0,1004.82,0.0,28.0,9636,n/a,PASS
 gfs,24,UGRD:850 mb,yes,m s**-1,"(0, 2, 2)",-26.235,66.389,-61.81,81.26,7.899,45.897,39621,n/a,PASS

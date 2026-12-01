@@ -320,7 +320,6 @@ pipeline_layers:
       linewidth: 0.5
       color: '#1a1a1a'
     header_stats: false
-    vmax: 100.0
   cloud_cover_total:
     kind: percent
     var: TCDC
@@ -956,3 +955,243 @@ pipeline_layers:
       linewidth: 0.5
       color: '#1a1a1a'
     header_stats: false
+  gusts_10m:
+    kind: scalar
+    var: GUST
+    level: surface
+    units_conversion: ms_to_kt (* 1.94384)
+    palette_family: GUST_KT
+    colortable: wm_GUST_KT
+    forecast_hours_ref: models.yaml
+    cbar_ticks: from_sidecar
+    status: AWAITING_BAR
+  temp_925mb:
+    kind: scalar
+    var: TMP
+    level: 925 mb
+    units_conversion: K_to_C (- 273.15)
+    palette_family: T_UPPER_C
+    colortable: wm_T_UPPER_C
+    forecast_hours_ref: models.yaml
+    cbar_ticks: from_sidecar
+    status: AWAITING_BAR
+  temp_850mb:
+    kind: scalar
+    var: TMP
+    level: 850 mb
+    units_conversion: K_to_C (- 273.15)
+    palette_family: T_UPPER_C
+    colortable: wm_T_UPPER_C
+    forecast_hours_ref: models.yaml
+    cbar_ticks: from_sidecar
+    status: AWAITING_BAR
+  temp_700mb:
+    kind: scalar
+    var: TMP
+    level: 700 mb
+    units_conversion: K_to_C (- 273.15)
+    palette_family: T_UPPER_C
+    colortable: wm_T_UPPER_C
+    forecast_hours_ref: models.yaml
+    cbar_ticks: from_sidecar
+    status: AWAITING_BAR
+  wind_850mb:
+    kind: upper_wind
+    level: 850 mb
+    units_conversion: ms_to_kt (* 1.94384)
+    palette_family: WIND_UPPER_KT
+    colortable: wm_WIND_UPPER_KT
+    forecast_hours_ref: models.yaml
+    cbar_ticks: from_sidecar
+    status: AWAITING_BAR
+  wind_700mb:
+    kind: upper_wind
+    level: 700 mb
+    units_conversion: ms_to_kt (* 1.94384)
+    palette_family: WIND_UPPER_KT
+    colortable: wm_WIND_UPPER_KT
+    forecast_hours_ref: models.yaml
+    cbar_ticks: from_sidecar
+    status: AWAITING_BAR
+  wind_500mb:
+    kind: upper_wind
+    level: 500 mb
+    units_conversion: ms_to_kt (* 1.94384)
+    palette_family: WIND_UPPER_KT
+    colortable: wm_WIND_UPPER_KT
+    forecast_hours_ref: models.yaml
+    cbar_ticks: from_sidecar
+    status: AWAITING_BAR
+  wind_250mb:
+    kind: upper_wind
+    level: 250 mb
+    units_conversion: ms_to_kt (* 1.94384)
+    palette_family: WIND_UPPER_KT
+    colortable: wm_WIND_UPPER_KT
+    forecast_hours_ref: models.yaml
+    cbar_ticks: from_sidecar
+    status: AWAITING_BAR
+  cape_sfc:
+    kind: scalar
+    var: CAPE
+    level: surface
+    units_conversion: identity (J/kg)
+    palette_family: CAPE_JKG
+    colortable: wm_CAPE_JKG
+    forecast_hours_ref: models.yaml
+    cbar_ticks: from_sidecar
+    status: AWAITING_BAR
+  mu_cape:
+    kind: scalar
+    var: CAPE
+    level: 255-0 mb above ground
+    units_conversion: identity (J/kg)
+    palette_family: CAPE_JKG
+    colortable: wm_CAPE_JKG
+    forecast_hours_ref: models.yaml
+    cbar_ticks: from_sidecar
+    status: AWAITING_BAR
+  cin_sfc:
+    kind: scalar
+    var: CIN
+    level: surface
+    units_conversion: identity (J/kg)
+    palette_family: CIN
+    colortable: wm_CIN
+    forecast_hours_ref: models.yaml
+    cbar_ticks: from_sidecar
+    status: AWAITING_BAR
+  lifted_index:
+    kind: scalar
+    var: LFTX
+    level: surface
+    units_conversion: identity (K)
+    palette_family: LI
+    colortable: wm_LI
+    forecast_hours_ref: models.yaml
+    cbar_ticks: from_sidecar
+    status: AWAITING_BAR
+  helicity_0_3km:
+    kind: scalar
+    var: HLCY
+    level: 3000-0 m above ground
+    units_conversion: identity (m2/s2)
+    palette_family: HELICITY
+    colortable: wm_HELICITY
+    forecast_hours_ref: models.yaml
+    cbar_ticks: from_sidecar
+    status: AWAITING_BAR
+  hgt_500mb:
+    kind: scalar
+    var: HGT
+    level: 500 mb
+    units_conversion: gpm_to_dam (/ 10.0)
+    palette_family: HGT_500
+    colortable: wm_HGT_500
+    forecast_hours_ref: models.yaml
+    cbar_ticks: from_sidecar
+    status: AWAITING_BAR
+  reflectivity_comp:
+    kind: scalar
+    var: REFC
+    level: entire atmosphere
+    units_conversion: identity (dBZ)
+    palette_family: REFC_DBZ
+    colortable: wm_REFC_DBZ
+    forecast_hours_ref: models.yaml
+    cbar_ticks: from_sidecar
+    status: AWAITING_BAR
+  snow_depth:
+    kind: scalar
+    var: SNOD
+    level: surface
+    units_conversion: m_to_in (* 39.3701)
+    palette_family: SNOW_DEPTH_IN
+    colortable: wm_SNOW_DEPTH_IN
+    forecast_hours_ref: models.yaml
+    cbar_ticks: from_sidecar
+    status: AWAITING_BAR
+  hail_sfc:
+    kind: scalar
+    var: HAIL
+    level: surface
+    units_conversion: m_to_in (* 39.3701)
+    palette_family: HAIL
+    colortable: wm_HAIL
+    forecast_hours_ref: models.yaml
+    cbar_ticks: from_sidecar
+    status: AWAITING_BAR
+  lightning:
+    kind: scalar
+    var: LTNG
+    level: entire atmosphere
+    units_conversion: identity (flashes/km2/5min)
+    palette_family: LIGHTNING
+    colortable: wm_LIGHTNING
+    forecast_hours_ref: models.yaml
+    cbar_ticks: from_sidecar
+    status: AWAITING_BAR
+  smoke_colmd:
+    kind: scalar
+    var: COLMD
+    level: entire atmosphere (considered as a single layer)
+    units_conversion: kg_m2_to_mg_m2 (* 1e6)
+    palette_family: SMOKE
+    colortable: wm_SMOKE
+    forecast_hours_ref: models.yaml
+    cbar_ticks: from_sidecar
+    status: AWAITING_BAR
+  ir_sat:
+    kind: scalar
+    var: SBT124
+    level: top of atmosphere
+    units_conversion: identity (K)
+    palette_family: IR_K
+    colortable: wm_IR_K
+    forecast_hours_ref: models.yaml
+    cbar_ticks: from_sidecar
+    status: AWAITING_BAR
+  wv_sat:
+    kind: scalar
+    var: SBT123
+    level: top of atmosphere
+    units_conversion: identity (K)
+    palette_family: WV_K
+    colortable: wm_WV_K
+    forecast_hours_ref: models.yaml
+    cbar_ticks: from_sidecar
+    status: AWAITING_BAR
+  precip_type:
+    kind: categorical_ptype
+    vars:
+    - CRAIN
+    - CSNOW
+    - CFRZR
+    - CICEP
+    level: surface
+    combine_rule: 0=none, 1=rain, 2=snow, 3=frzr, 4=icep (priority FRZR>ICEP>SNOW>RAIN)
+    palette_family: PTYPE
+    colortable: wm_PTYPE
+    forecast_hours_ref: models.yaml
+    cbar_ticks: from_sidecar
+    status: AWAITING_BAR
+  dswrf_sfc:
+    kind: scalar
+    var: DSWRF
+    level: surface
+    units_conversion: identity (W/m2)
+    palette_family: DSWRF
+    colortable: wm_DSWRF
+    forecast_hours_ref: models.yaml
+    cbar_ticks: from_sidecar
+    status: AWAITING_BAR
+  tropopause_pres:
+    kind: scalar
+    var: PRES
+    level: tropopause
+    units_conversion: Pa_to_hPa (/ 100.0)
+    palette_family: TROPO_PRES
+    colortable: wm_TROPO_PRES
+    forecast_hours_ref: models.yaml
+    cbar_ticks: from_sidecar
+    status: AWAITING_BAR
