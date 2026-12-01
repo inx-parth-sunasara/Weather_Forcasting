@@ -1,7 +1,7 @@
 layers:
   temperature_2m:
     name: 2 M TEMPERATURE
-    display_unit: °F
+    display_unit: "\xB0F"
     grib_variable:
       gfs:
         var: TMP
@@ -89,7 +89,7 @@ pipeline_layers:
     var: TMP
     level: 2 m above ground
     colortable: temperature
-    title: '{model_display} 2M TEMPERATURE [°F]'
+    title: "{model_display} 2M TEMPERATURE [\xB0F]"
     cbar_ticks:
     - -30
     - -20
@@ -107,7 +107,7 @@ pipeline_layers:
     - 100
     - 110
     - 120
-    cbar_label: °F
+    cbar_label: "\xB0F"
     under_white: false
     show_station_numbers: true
     hours:
@@ -125,7 +125,7 @@ pipeline_layers:
     var: DPT
     level: 2 m above ground
     colortable: dewpoint_pivotal_sampled
-    title: '{model_display} 2M DEW POINT [°F]'
+    title: "{model_display} 2M DEW POINT [\xB0F]"
     cbar_ticks:
     - -20
     - -10
@@ -138,7 +138,7 @@ pipeline_layers:
     - 60
     - 70
     - 80
-    cbar_label: °F
+    cbar_label: "\xB0F"
     under_white: false
     show_station_numbers: true
     gif_target_width:
@@ -284,17 +284,17 @@ pipeline_layers:
       hafsb: hafs_rh_700_300
     title: '{model_display} 700-300 MB MEAN RH [%]'
     cbar_ticks:
-    - 0
-    - 10
-    - 20
-    - 30
-    - 40
-    - 50
-    - 60
-    - 70
-    - 80
-    - 90
-    - 100
+    - 5
+    - 15
+    - 25
+    - 35
+    - 45
+    - 55
+    - 65
+    - 75
+    - 85
+    - 95
+    - 99
     cbar_label: '%'
     under_white: false
     overlays:
@@ -316,6 +316,7 @@ pipeline_layers:
       linewidth: 0.5
       color: '#1a1a1a'
     header_stats: false
+    vmax: 100.0
   cloud_cover_total:
     kind: percent
     var: TCDC
@@ -643,7 +644,7 @@ pipeline_layers:
   heat_index:
     kind: heat_index
     colortable: temperature
-    title: '{model_display} 2M HEAT INDEX [°F]'
+    title: "{model_display} 2M HEAT INDEX [\xB0F]"
     cbar_ticks:
     - -30
     - -20
@@ -661,7 +662,7 @@ pipeline_layers:
     - 100
     - 110
     - 120
-    cbar_label: °F
+    cbar_label: "\xB0F"
     under_white: false
     hours:
       gfs:
@@ -737,7 +738,7 @@ pipeline_layers:
     var: ABSV
     level: 850 mb
     colortable: hafs_vort_850
-    title: '{model_display} 850 MB VORTICITY [×10⁻⁵ s⁻¹]'
+    title: "{model_display} 850 MB VORTICITY [\xD710\u207B\u2075 s\u207B\xB9]"
     cbar_ticks:
     - 12
     - 27
@@ -749,7 +750,7 @@ pipeline_layers:
     - 180
     - 230
     - 280
-    cbar_label: ×10⁻⁵ s⁻¹
+    cbar_label: "\xD710\u207B\u2075 s\u207B\xB9"
     scale_factor: 100000.0
     under_white: true
     overlays:
@@ -916,7 +917,8 @@ pipeline_layers:
     var: ABSV
     level: 500 mb
     colortable: hafs_vort_500
-    title: '{model_display} ({storm}) 500mb CYCLONIC VORTICITY [10⁻⁵ s⁻¹], HEIGHT [dam] & WIND [kt]'
+    title: "{model_display} ({storm}) 500mb CYCLONIC VORTICITY [10\u207B\u2075 s\u207B\
+      \xB9], HEIGHT [dam] & WIND [kt]"
     cbar_ticks:
     - 5
     - 10
@@ -928,7 +930,7 @@ pipeline_layers:
     - 80
     - 105
     - 130
-    cbar_label: 10⁻⁵ s⁻¹
+    cbar_label: "10\u207B\u2075 s\u207B\xB9"
     vmax: 135.0
     under_white: true
     overlays:

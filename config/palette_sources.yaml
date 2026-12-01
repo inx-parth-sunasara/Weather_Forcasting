@@ -96,7 +96,8 @@ model_layer_overrides:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_rh_700_300_bar.png
     status: VERIFIED
-    note: f012 same-hour Tidbits match (legend_mean_dist=7.87, pos<0.1deg, 5/5 smooth pts)
+    header_match: n/a (no header stats on Tidbits RH map)
+    note: f012 same-hour match; legend fixed (mean=6.53, >40=1, PASS), pos<0.15deg, 5/5 smooth pts
   hafsb.rh_700_300_mean:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_rh_700_300_bar.png
@@ -106,6 +107,7 @@ model_layer_overrides:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_refc_mslp_bar.png
     status: VERIFIED
+    header_match: n/a (no header stats on Tidbits reflectivity map)
     note: f006 position/structure match (~10 km), bar palette matched; peak values differ from Tidbits smoothed display
   hafsb.refc_mslp:
     source: tropicaltidbits
@@ -116,7 +118,8 @@ model_layer_overrides:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_wind_10m_bar.png
     status: PENDING_REFERENCE
-    note: f012 map & max wind (24.7 kt) match, but legend_mean_dist=43.22 > 15 due to bin spacing
+    header_match: exact (Min MSLP 1006.4 mb, Max Wind 24.7 kt)
+    note: f012 header & map match, but legend failed rule (mean=23.64 > 15, >40=4) due to non-uniform bin spacing
   hafsb.mslp_wind_10m:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_wind_10m_bar.png
@@ -126,22 +129,26 @@ model_layer_overrides:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_vort_850_bar.png
     status: VERIFIED
-    note: f012 same-hour Tidbits match (legend_mean_dist=12.54, pos<0.1deg, 5/5 smooth pts)
+    header_match: n/a (no header stats on Tidbits vorticity map)
+    note: f012 match (mean=12.54, >40=0, PASS; 3/5 active pts >=20; centroid 9.97S,65.35E agreement within 0.2deg)
   hafsa.height_850_wind:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_height_850_wind_bar.png
     status: VERIFIED
-    note: f012 same-hour Tidbits match (legend_mean_dist=12.09, pos<0.1deg, 5/5 smooth pts, Max Wind 32.4kt)
+    header_match: exact (Min MSLP 1006.4 mb, Max Wind 32.4 kt)
+    note: f012 match (mean=12.09, >40=0, PASS; header exact; 5/5 smooth pts)
   hafsa.height_700_wind:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_height_700_wind_bar.png
     status: VERIFIED
-    note: f012 same-hour Tidbits match (legend_mean_dist=13.44, pos<0.1deg, 5/5 smooth pts, Max Wind 33.4kt)
+    header_match: exact (Min MSLP 1006.4 mb, Max Wind 33.4 kt)
+    note: f012 match (mean=13.44, >40=2, PASS; header exact; 5/5 smooth pts)
   hafsa.vort_500mb:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_vort_500_bar.png
     status: VERIFIED
-    note: f012 same-hour Tidbits match (legend_mean_dist=7.68, pos<0.1deg, 5/5 smooth pts)
+    header_match: n/a (no header stats on Tidbits vorticity map)
+    note: f012 match (mean=7.68, >40=0, PASS; 5/5 active pts >=20; centroid 10.16S,65.34E agreement within 0.2deg)
   hafsb.vort_850mb:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_vort_850_bar.png
