@@ -1,38 +1,38 @@
 family,models,layer_count,layers_using_it,units,status,capture_file_expected
-T_UPPER_C,"gfs, hrrr",6,"gfs 850 temp; gfs 700mb temp, wind, mslp; gfs 850mb temp, wind, mslp; hrrr 925hPa temp; hrrr 850 temp; hrrr 700 temp",°C,NEED_BAR,gfs__T_UPPER_C__weathermodels.png / hrrr__T_UPPER_C__weathermodels.png
+T_UPPER_C,"gfs, hrrr",6,"gfs 850 temp; gfs 700mb temp, wind, mslp; gfs 850mb temp, wind, mslp; hrrr 925hPa temp; hrrr 850 temp; hrrr 700 temp",°C,TEMPORARY_COPY,gfs__T_UPPER_C__weathermodels.png / hrrr__T_UPPER_C__weathermodels.png
 HGT_500,gfs,1,gfs 500mb hgt,dam,NEED_BAR,gfs__HGT_500__weathermodels.png
-THICK_1000_500,gfs,1,gfs 1000-500mb thick,dam,NEED_BAR,gfs__THICK_1000_500__weathermodels.png
-WIND_UPPER_KT,"gfs, hrrr",10,gfs 850 mb wind; gfs 500mb wind; gfs 300mb winds; gfs 200mb winds; gfs 250mb hemisphere (thredds); hrrr 850 winds; hrrr 700 winds; hrrr 500 winds; hrrr 300 winds; hrrr 250mb winds,kt,NEED_BAR,gfs__WIND_UPPER_KT__weathermodels.png / hrrr__WIND_UPPER_KT__weathermodels.png
-WIND_10M_KT,"gfs, hrrr",2,gfs 10m winds; hrrr 10m winds,kt,NEED_BAR,gfs__WIND_10M_KT__weathermodels.png / hrrr__WIND_10M_KT__weathermodels.png
-GUST_KT,hrrr,1,hrrr 10m wind gusts,kt,NEED_BAR,hrrr__GUST_KT__weathermodels.png
-CAPE_JKG,"gfs, hrrr",3,gfs cape; gfs MU CAPE; hrrr CAPE,J/kg,NEED_BAR,gfs__CAPE_JKG__weathermodels.png / hrrr__CAPE_JKG__weathermodels.png
+THICK_1000_500,gfs,1,gfs 1000-500mb thick,dam,TEMPORARY_COPY,gfs__THICK_1000_500__weathermodels.png
+WIND_UPPER_KT,"gfs, hrrr",10,gfs 850 mb wind; gfs 500mb wind; gfs 300mb winds; gfs 200mb winds; gfs 250mb hemisphere (thredds); hrrr 850 winds; hrrr 700 winds; hrrr 500 winds; hrrr 300 winds; hrrr 250mb winds,kt,TEMPORARY_COPY,gfs__WIND_UPPER_KT__weathermodels.png / hrrr__WIND_UPPER_KT__weathermodels.png
+WIND_10M_KT,"gfs, hrrr",2,gfs 10m winds; hrrr 10m winds,kt,TEMPORARY_COPY,gfs__WIND_10M_KT__weathermodels.png / hrrr__WIND_10M_KT__weathermodels.png
+GUST_KT,hrrr,1,hrrr 10m wind gusts,kt,TEMPORARY_COPY,hrrr__GUST_KT__weathermodels.png
+CAPE_JKG,"gfs, hrrr",3,gfs cape; gfs MU CAPE; hrrr CAPE,J/kg,TEMPORARY_COPY,gfs__CAPE_JKG__weathermodels.png / hrrr__CAPE_JKG__weathermodels.png
 CIN,gfs,1,gfs cin,J/kg,NEED_BAR,gfs__CIN__weathermodels.png
-LI,gfs,1,gfs LI,K,NEED_BAR,gfs__LI__weathermodels.png
-HELICITY,gfs,1,gfs Helicity,m2/s2,NEED_BAR,gfs__HELICITY__weathermodels.png
-SCP,"gfs, hrrr",2,gfs supercell comp; hrrr Super Cell Composite,index,NEED_BAR,gfs__SCP__weathermodels.png / hrrr__SCP__weathermodels.png
-SHEAR_KT,gfs,1,gfs deep layer wind shear,kt,NEED_BAR,gfs__SHEAR_KT__weathermodels.png
+LI,gfs,1,gfs LI,K,TEMPORARY_COPY,gfs__LI__weathermodels.png
+HELICITY,gfs,1,gfs Helicity,m2/s2,TEMPORARY_COPY,gfs__HELICITY__weathermodels.png
+SCP,"gfs, hrrr",2,gfs supercell comp; hrrr Super Cell Composite,index,TEMPORARY_COPY,gfs__SCP__weathermodels.png / hrrr__SCP__weathermodels.png
+SHEAR_KT,gfs,1,gfs deep layer wind shear,kt,TEMPORARY_COPY,gfs__SHEAR_KT__weathermodels.png
 LAPSE_RATE,gfs,1,gfs lapse rate,°C/km,NEED_BAR,gfs__LAPSE_RATE__weathermodels.png
 QPF_IN,"gfs, hrrr",12,gfs tot precip; gfs 6h precip; gfs 3hr QPF; gfs 6hr QPF; gfs 12hr QPF; gfs 24hr QPF; gfs 48hr QPF; gfs 120hr QPF; hrrr Total precip; hrrr 1 hour precip; hrrr Precip & MSLP; gfs precip type & MSLP (precip part),in,NEED_BAR,gfs__QPF_IN__weathermodels.png / hrrr__QPF_IN__weathermodels.png
 PTYPE,gfs,1,gfs precip type,categorical,NEED_BAR,gfs__PTYPE__weathermodels.png
-SNOWFALL_IN,"gfs, hrrr",3,gfs snowfall; gfs 24hr snowfall; hrrr Snowfall,in,NEED_BAR,gfs__SNOWFALL_IN__weathermodels.png / hrrr__SNOWFALL_IN__weathermodels.png
-SNOW_DEPTH_IN,"gfs, hrrr",2,gfs snow depth; hrrr Snow Depth,in,NEED_BAR,gfs__SNOW_DEPTH_IN__weathermodels.png / hrrr__SNOW_DEPTH_IN__weathermodels.png
+SNOWFALL_IN,"gfs, hrrr",3,gfs snowfall; gfs 24hr snowfall; hrrr Snowfall,in,TEMPORARY_COPY,gfs__SNOWFALL_IN__weathermodels.png / hrrr__SNOWFALL_IN__weathermodels.png
+SNOW_DEPTH_IN,"gfs, hrrr",2,gfs snow depth; hrrr Snow Depth,in,TEMPORARY_COPY,gfs__SNOW_DEPTH_IN__weathermodels.png / hrrr__SNOW_DEPTH_IN__weathermodels.png
 PWAT_IN,"gfs, hrrr",2,gfs pwat; hrrr PWAT,in,NEED_BAR,gfs__PWAT_IN__weathermodels.png / hrrr__PWAT_IN__weathermodels.png
-IVT,gfs,1,gfs IVT,kg/m/s,NEED_BAR,gfs__IVT__weathermodels.png
+IVT,gfs,1,gfs IVT,kg/m/s,TEMPORARY_COPY,gfs__IVT__weathermodels.png
 HEAT_INDEX_F,"gfs, hrrr",2,gfs heat index; hrrr Heat Index,°F,NEED_BAR,gfs__HEAT_INDEX_F__weathermodels.png / hrrr__HEAT_INDEX_F__weathermodels.png
 WIND_CHILL_F,hrrr,1,hrrr Wind Chill temp,°F,NEED_BAR,hrrr__WIND_CHILL_F__weathermodels.png
 REFC_DBZ,hrrr,1,hrrr Reflectivity,dBZ,NEED_BAR,hrrr__REFC_DBZ__weathermodels.png
 LIGHTNING,hrrr,1,hrrr Lightning,flashes/km2/5min,NEED_BAR,hrrr__LIGHTNING__weathermodels.png
 HAIL,hrrr,1,hrrr Surface Hail,in,NEED_BAR,hrrr__HAIL__weathermodels.png
-SMOKE,hrrr,1,hrrr Smoke,mg/m2,NEED_BAR,hrrr__SMOKE__weathermodels.png
-IR_K,"gfs, hrrr",2,hrrr IR Satellite; gfs sim IR sat,K,NEED_BAR,hrrr__IR_K__weathermodels.png / gfs__IR_K__weathermodels.png
+SMOKE,hrrr,1,hrrr Smoke,mg/m2,TEMPORARY_COPY,hrrr__SMOKE__weathermodels.png
+IR_K,"gfs, hrrr",2,hrrr IR Satellite; gfs sim IR sat,K,TEMPORARY_COPY,hrrr__IR_K__weathermodels.png / gfs__IR_K__weathermodels.png
 WV_K,hrrr,1,hrrr Water Vapor,K,NEED_BAR,hrrr__WV_K__weathermodels.png
 DSWRF,gfs,1,gfs Downward short wave flux,W/m2,NEED_BAR,gfs__DSWRF__weathermodels.png
-TROPO_PRES,gfs,1,gfs tropopuase press,hPa,NEED_BAR,gfs__TROPO_PRES__weathermodels.png
-TROPO_THETA,gfs,1,gfs troppause theta,K,NEED_BAR,gfs__TROPO_THETA__weathermodels.png
-TEMP_ADV,gfs,2,gfs 700mb temp adv; gfs 850mb temp adv,°C/hr,NEED_BAR,gfs__TEMP_ADV__weathermodels.png
-VORT_REL,gfs,2,gfs 850 mb rel vort; gfs 500mb rel vort,1e-5 s-1,NEED_BAR,gfs__VORT_REL__weathermodels.png
-PV_330K,gfs,1,gfs 330k Pot vort,PVU,NEED_BAR,gfs__PV_330K__weathermodels.png
-MSLP_CHG_24H,gfs,1,gfs 24 MSLP change,hPa,NEED_BAR,gfs__MSLP_CHG_24H__weathermodels.png
+TROPO_PRES,gfs,1,gfs tropopuase press,hPa,TEMPORARY_COPY,gfs__TROPO_PRES__weathermodels.png
+TROPO_THETA,gfs,1,gfs troppause theta,K,TEMPORARY_COPY,gfs__TROPO_THETA__weathermodels.png
+TEMP_ADV,gfs,2,gfs 700mb temp adv; gfs 850mb temp adv,°C/hr,TEMPORARY_COPY,gfs__TEMP_ADV__weathermodels.png
+VORT_REL,gfs,2,gfs 850 mb rel vort; gfs 500mb rel vort,1e-5 s-1,TEMPORARY_COPY,gfs__VORT_REL__weathermodels.png
+PV_330K,gfs,1,gfs 330k Pot vort,PVU,TEMPORARY_COPY,gfs__PV_330K__weathermodels.png
+MSLP_CHG_24H,gfs,1,gfs 24 MSLP change,hPa,TEMPORARY_COPY,gfs__MSLP_CHG_24H__weathermodels.png
 LCL_M,gfs,1,gfs LCL,m,NEED_BAR,gfs__LCL_M__weathermodels.png
 SFC_TEMP_F,"gfs, hrrr",2,gfs 2mT; hrrr 2m temp,°F,HAVE_VERIFIED,None (verified vs Pivotal)
 DEWPOINT_F,"gfs, hrrr",2,gfs 2m dewpoint; hrrr 2m dewpoint,°F,HAVE_VERIFIED,None (verified vs Pivotal)

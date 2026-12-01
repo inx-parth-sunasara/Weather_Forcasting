@@ -37,18 +37,28 @@ def _hex_to_rgb(hx: str) -> np.ndarray:
     return np.array([int(h[i : i + 2], 16) for i in (0, 2, 4)], dtype=np.float64)
 
 
-def detect_bar_mode_and_strip(img_rgb: np.ndarray) -> Tuple[str, str, Tuple[int, int, int, int]]:
+def detect_bar_mode_and_strip(
+    img_rgb: np.ndarray, site: Optional[str] = None
+) -> Tuple[str, str, Tuple[int, int, int, int]]:
     """Detect orientation ('vertical'|'horizontal'), mode ('boxes'|'gradient'), and strip bbox (y0,y1,x0,x1)."""
     h, w, _ = img_rgb.shape
     orientation = "vertical" if h >= w else "horizontal"
-    if orientation == "vertical":
+    if site == "weathermodels":
+        y0, y1, x0, x1 = min(11, h - 1), min(16, h), min(18, w - 1), max(19, w - 18)
+        strip = img_rgb[y0:y1, x0:x1, :].mean(axis=0)
+    elif site == "pivotal":
+        y0, y1, x0, x1 = min(22, h - 1), min(27, h), min(2, w - 1), max(3, w - 2)
+        strip = img_rgb[y0:y1, x0:x1, :].mean(axis=0)
+    elif site == "tidbits":
+        y0, y1, x0, x1 = min(2, h - 1), max(3, h - 10), min(10, w - 1), min(15, w)
+        strip = img_rgb[y0:y1, x0:x1, :].mean(axis=1)
+    elif orientation == "vertical":
         # Find columns with highest color saturation/variance (exclude white/gray text margin)
         col_std = img_rgb.astype(np.float64).std(axis=(0, 2))
         active_cols = np.where(col_std > 12.0)[0]
         if len(active_cols) == 0:
             x0, x1 = max(0, w // 4 - 4), min(w, w // 4 + 4)
         else:
-            # Take contiguous left-most active bar block
             x0 = int(active_cols[0])
             x1 = x0
             while x1 + 1 < w and col_std[x1 + 1] > 12.0 and (x1 - x0) < w // 2:
@@ -73,7 +83,6 @@ def detect_bar_mode_and_strip(img_rgb: np.ndarray) -> Tuple[str, str, Tuple[int,
         x0, x1 = 0, w
 
     diffs = np.linalg.norm(np.diff(strip, axis=0), axis=1)
-    # Discrete boxes have flat plateaus (many near-zero diffs) punctuated by step jumps
     flat_frac = float(np.mean(diffs < 2.5))
     mode = "boxes" if flat_frac >= 0.45 else "gradient"
     return orientation, mode, (y0, y1, x0, x1)
@@ -198,9 +207,13 @@ def ingest_bar(
     if not sidecar_path.exists():
         raise FileNotFoundError(f"Missing sidecar YAML: {sidecar_path}")
 
+    parts = image_path.stem.split("__")
+    family = parts[1] if len(parts) >= 2 else image_path.stem
+    site = parts[2] if len(parts) >= 3 else None
+
     sidecar = yaml.safe_load(sidecar_path.read_text())
     img_rgb = np.array(Image.open(image_path).convert("RGB"))
-    orientation, mode, bbox = detect_bar_mode_and_strip(img_rgb)
+    orientation, mode, bbox = detect_bar_mode_and_strip(img_rgb, site=site)
 
     skip_under_white = bool(sidecar.get("skip_under_white", False))
     total_boxes = int(sidecar["num_boxes"]) + (1 if skip_under_white else 0)

@@ -232,14 +232,43 @@ class ContourOverlay:
                 local_max = (hpa == win_max) & mask_box & mask_edge & (hpa > 1018.0)
                 local_min = (hpa == win_min) & mask_box & mask_edge & (hpa < 1012.0)
 
+                def _same_closed_contour(iy1: int, ix1: int, iy2: int, ix2: int, is_high: bool) -> bool:
+                    """True if (iy1,ix1) and (iy2,ix2) lie in the same connected 4-hPa contour interior."""
+                    if is_high:
+                        thr = np.floor(min(float(hpa[iy1, ix1]), float(hpa[iy2, ix2])) / 4.0) * 4.0
+                        mask = hpa >= thr
+                    else:
+                        thr = np.ceil(max(float(hpa[iy1, ix1]), float(hpa[iy2, ix2])) / 4.0) * 4.0
+                        mask = hpa <= thr
+                    if not (mask[iy1, ix1] and mask[iy2, ix2]):
+                        return False
+                    # BFS flood fill from (iy1, ix1) within mask
+                    H_m, W_m = mask.shape
+                    seen = np.zeros((H_m, W_m), dtype=bool)
+                    stack = [(iy1, ix1)]
+                    seen[iy1, ix1] = True
+                    while stack:
+                        cy, cx = stack.pop()
+                        if cy == iy2 and cx == ix2:
+                            return True
+                        for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                            ny, nx = cy + dy, cx + dx
+                            if 0 <= ny < H_m and 0 <= nx < W_m and not seen[ny, nx] and mask[ny, nx]:
+                                seen[ny, nx] = True
+                                stack.append((ny, nx))
+                    return False
+
                 def _select_spaced(pts, vals, reverse=True, min_km=hl_min_separation_km, limit=4):
                     ordered = sorted(pts, key=lambda p: float(vals[p[0], p[1]]), reverse=reverse)
                     chosen = []
                     for iy, ix in ordered:
                         la = float(lats_c[iy, ix]) if lats_c.ndim == 2 else float(lats_c[iy])
                         lo = float(lons_c[iy, ix]) if lons_c.ndim == 2 else float(lons_c[ix])
-                        if all(cls._haversine_km(la, lo, cla, clo) >= min_km for _, _, cla, clo in chosen):
-                            chosen.append((iy, ix, la, lo))
+                        if not all(cls._haversine_km(la, lo, cla, clo) >= min_km for _, _, cla, clo in chosen):
+                            continue
+                        if any(_same_closed_contour(iy, ix, ciy, cix, is_high=reverse) for ciy, cix, _, _ in chosen):
+                            continue
+                        chosen.append((iy, ix, la, lo))
                         if len(chosen) >= limit:
                             break
                     return chosen

@@ -55,7 +55,8 @@ palettes:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_refc_mslp_bar.png
     status: PENDING_REFERENCE
-    note: Sampled from Tidbits HAFS-A INVEST-97S 12z Nov 27 f006/f066 bar; block mean RGB dist=5.37
+    note: Sampled from Tidbits HAFS-A INVEST-97S 12z Nov 27 f006/f066 bar; block mean
+      RGB dist=5.37
   hafs_pwat_wind:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_pwat_850wind_bar.png
@@ -65,12 +66,14 @@ palettes:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_vort_850_bar.png
     status: PENDING_REFERENCE
-    note: Sampled from Tidbits HAFS-A INVEST-97S 12z Nov 27 f006/f066 bar; block mean RGB dist=7.64
+    note: Sampled from Tidbits HAFS-A INVEST-97S 12z Nov 27 f006/f066 bar; block mean
+      RGB dist=7.64
   hafs_wind_kt:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_wind_10m_bar.png
     status: PENDING_REFERENCE
-    note: Sampled from Tidbits HAFS-A INVEST-97S 12z Nov 27 f006/f066 bar; block mean RGB dist=6.82
+    note: Sampled from Tidbits HAFS-A INVEST-97S 12z Nov 27 f006/f066 bar; block mean
+      RGB dist=6.82
   hafs_vort_500:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_vort_500_bar.png
@@ -80,24 +83,217 @@ palettes:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_height_850_wind_bar.png
     status: PENDING_REFERENCE
-    note: Bar sampled from Tidbits HAFS-A INVEST-97S 850mb height & wind screenshot (41 boxes, mean RGB dist=7.22)
+    note: Bar sampled from Tidbits HAFS-A INVEST-97S 850mb height & wind screenshot
+      (41 boxes, mean RGB dist=7.22)
   hafs_height_700_wind:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_height_700_wind_bar.png
     status: PENDING_REFERENCE
-    note: Bar sampled from Tidbits HAFS-A INVEST-97S 700mb height & wind screenshot (38 boxes, mean RGB dist=7.10)
+    note: Bar sampled from Tidbits HAFS-A INVEST-97S 700mb height & wind screenshot
+      (38 boxes, mean RGB dist=7.10)
   hafs_rh_700_300:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_rh_700_300_bar.png
     status: PENDING_REFERENCE
-    note: Sampled from Tidbits HAFS-A INVEST-97S 12z Nov 27 f006/f066 bar; block mean RGB dist=5.31
+    note: Sampled from Tidbits HAFS-A INVEST-97S 12z Nov 27 f006/f066 bar; block mean
+      RGB dist=5.31
+  wm_THICK_1000_500:
+    status: TEMPORARY_COPY
+    source: weathermodels.com
+    evidence:
+      bar_image: gfs__THICK_1000_500__weathermodels.png
+      sidecar: gfs__THICK_1000_500__weathermodels.yaml
+      captured_cycle: 20261201_00z
+      captured_hour: f000
+    client_approval: PENDING_EVIDENCE
+  wm_TROPO_PRES:
+    status: TEMPORARY_COPY
+    source: weathermodels.com
+    evidence:
+      bar_image: gfs__TROPO_PRES__weathermodels.png
+      sidecar: gfs__TROPO_PRES__weathermodels.yaml
+      captured_cycle: 20261201_00z
+      captured_hour: f000
+    client_approval: PENDING_EVIDENCE
+  wm_TROPO_THETA:
+    status: TEMPORARY_COPY
+    source: weathermodels.com
+    evidence:
+      bar_image: gfs__TROPO_THETA__weathermodels.png
+      sidecar: gfs__TROPO_THETA__weathermodels.yaml
+      captured_cycle: 20261201_00z
+      captured_hour: f000
+    client_approval: PENDING_EVIDENCE
+  wm_VORT_REL:
+    status: TEMPORARY_COPY
+    source: weathermodels.com
+    evidence:
+      bar_image: gfs__VORT_REL__weathermodels.png
+      sidecar: gfs__VORT_REL__weathermodels.yaml
+      captured_cycle: 20261201_00z
+      captured_hour: f000
+    client_approval: PENDING_EVIDENCE
+  wm_CAPE_JKG:
+    status: TEMPORARY_COPY
+    source: weathermodels.com
+    evidence:
+      bar_image: gfs__CAPE_JKG__weathermodels.png
+      sidecar: gfs__CAPE_JKG__weathermodels.yaml
+      captured_cycle: 20261201_00z
+      captured_hour: f003
+    client_approval: PENDING_EVIDENCE
+  wm_IVT:
+    status: TEMPORARY_COPY
+    source: weathermodels.com
+    evidence:
+      bar_image: gfs__IVT__weathermodels.png
+      sidecar: gfs__IVT__weathermodels.yaml
+      captured_cycle: 20261201_00z
+      captured_hour: f003
+    client_approval: PENDING_EVIDENCE
+  wm_GUST_KT:
+    status: TEMPORARY_COPY
+    source: weathermodels.com
+    evidence:
+      bar_image: gfs__GUST_KT__weathermodels.png
+      sidecar: gfs__GUST_KT__weathermodels.yaml
+      captured_cycle: 20261201_00z
+      captured_hour: f000
+    client_approval: PENDING_EVIDENCE
+  wm_SHEAR_KT:
+    status: TEMPORARY_COPY
+    source: weathermodels.com
+    evidence:
+      bar_image: gfs__SHEAR_KT__weathermodels.png
+      sidecar: gfs__SHEAR_KT__weathermodels.yaml
+      captured_cycle: 20261201_00z
+      captured_hour: f006
+    client_approval: PENDING_EVIDENCE
+  wm_T_UPPER_C:
+    status: TEMPORARY_COPY
+    source: weathermodels.com
+    evidence:
+      bar_image: gfs__T_UPPER_C__weathermodels.png
+      sidecar: gfs__T_UPPER_C__weathermodels.yaml
+      captured_cycle: 20261201_00z
+      captured_hour: f000
+    client_approval: PENDING_EVIDENCE
+  wm_SNOWFALL_IN:
+    status: TEMPORARY_COPY
+    source: weathermodels.com
+    evidence:
+      bar_image: gfs__SNOWFALL_IN__weathermodels.png
+      sidecar: gfs__SNOWFALL_IN__weathermodels.yaml
+      captured_cycle: 20261201_00z
+      captured_hour: f000
+    client_approval: PENDING_EVIDENCE
+  wm_MSLP_CHG_24H:
+    status: TEMPORARY_COPY
+    source: weathermodels.com
+    evidence:
+      bar_image: gfs__MSLP_CHG_24H__weathermodels.png
+      sidecar: gfs__MSLP_CHG_24H__weathermodels.yaml
+      captured_cycle: 20261201_00z
+      captured_hour: f024
+    client_approval: PENDING_EVIDENCE
+  wm_IR_K:
+    status: TEMPORARY_COPY
+    source: weathermodels.com
+    evidence:
+      bar_image: gfs__IR_K__weathermodels.png
+      sidecar: gfs__IR_K__weathermodels.yaml
+      captured_cycle: 20261201_00z
+      captured_hour: f303
+    client_approval: PENDING_EVIDENCE
+  wm_LI:
+    status: TEMPORARY_COPY
+    source: weathermodels.com
+    evidence:
+      bar_image: gfs__LI__pivotal.png
+      sidecar: gfs__LI__pivotal.yaml
+      captured_cycle: 20261201_00z
+      captured_hour: f000
+    client_approval: PENDING_EVIDENCE
+  wm_HELICITY:
+    status: TEMPORARY_COPY
+    source: weathermodels.com
+    evidence:
+      bar_image: gfs__HELICITY__pivotal.png
+      sidecar: gfs__HELICITY__pivotal.yaml
+      captured_cycle: 20261201_00z
+      captured_hour: f000
+    client_approval: PENDING_EVIDENCE
+  wm_TEMP_ADV:
+    status: TEMPORARY_COPY
+    source: weathermodels.com
+    evidence:
+      bar_image: gfs__TEMP_ADV__pivotal.png
+      sidecar: gfs__TEMP_ADV__pivotal.yaml
+      captured_cycle: 20261201_00z
+      captured_hour: f006
+    client_approval: PENDING_EVIDENCE
+  wm_WIND_10M_KT:
+    status: TEMPORARY_COPY
+    source: weathermodels.com
+    evidence:
+      bar_image: hrrr__WIND_10M_KT__pivotal.png
+      sidecar: hrrr__WIND_10M_KT__pivotal.yaml
+      captured_cycle: 20261201_00z
+      captured_hour: f006
+    client_approval: PENDING_EVIDENCE
+  wm_SCP:
+    status: TEMPORARY_COPY
+    source: weathermodels.com
+    evidence:
+      bar_image: hrrr__SCP__pivotal.png
+      sidecar: hrrr__SCP__pivotal.yaml
+      captured_cycle: 20261201_00z
+      captured_hour: f006
+    client_approval: PENDING_EVIDENCE
+  wm_SNOW_DEPTH_IN:
+    status: TEMPORARY_COPY
+    source: weathermodels.com
+    evidence:
+      bar_image: hrrr__SNOW_DEPTH_IN__pivotal.png
+      sidecar: hrrr__SNOW_DEPTH_IN__pivotal.yaml
+      captured_cycle: 20261201_00z
+      captured_hour: f006
+    client_approval: PENDING_EVIDENCE
+  wm_SMOKE:
+    status: TEMPORARY_COPY
+    source: weathermodels.com
+    evidence:
+      bar_image: hrrr__SMOKE__pivotal.png
+      sidecar: hrrr__SMOKE__pivotal.yaml
+      captured_cycle: 20261201_00z
+      captured_hour: f006
+    client_approval: PENDING_EVIDENCE
+  wm_WIND_UPPER_KT:
+    status: TEMPORARY_COPY
+    source: weathermodels.com
+    evidence:
+      bar_image: gfs__WIND_UPPER_KT__tidbits.png
+      sidecar: gfs__WIND_UPPER_KT__tidbits.yaml
+      captured_cycle: 20261201_00z
+      captured_hour: f006
+    client_approval: PENDING_EVIDENCE
+  wm_PV_330K:
+    status: TEMPORARY_COPY
+    source: weathermodels.com
+    evidence:
+      bar_image: gfs__PV_330K__tidbits.png
+      sidecar: gfs__PV_330K__tidbits.yaml
+      captured_cycle: 20261201_00z
+      captured_hour: f006
+    client_approval: PENDING_EVIDENCE
 model_layer_overrides:
   hafsa.rh_700_300_mean:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_rh_700_300_bar.png
     status: VERIFIED
     header_match: palette VERIFIED, header evidence n/a
-    note: f012 same-hour match; legend fixed (mean=6.53, >40=1, PASS; tick 45 bin-edge artifact, center dist=1.4), pos<0.15deg, 5/5 smooth pts
+    note: f012 same-hour match; legend fixed (mean=6.53, >40=1, PASS; tick 45 bin-edge
+      artifact, center dist=1.4), pos<0.15deg, 5/5 smooth pts
   hafsb.rh_700_300_mean:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_rh_700_300_bar.png
@@ -108,7 +304,8 @@ model_layer_overrides:
     reference_file: data/reference/tidbits_hafs_refc_mslp_bar.png
     status: VERIFIED
     header_match: palette VERIFIED, header evidence n/a
-    note: f006 position/structure match (~10 km), bar palette matched; peak values differ from Tidbits smoothed display
+    note: f006 position/structure match (~10 km), bar palette matched; peak values
+      differ from Tidbits smoothed display
   hafsb.refc_mslp:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_refc_mslp_bar.png
@@ -119,7 +316,8 @@ model_layer_overrides:
     reference_file: data/reference/tidbits_hafs_wind_10m_bar.png
     status: VERIFIED
     header_match: exact (Min MSLP 1006.4 mb, Max Wind 24.7 kt)
-    note: f012 piecewise 42-box legend rebuilt (mean=0.00, >40=0, PASS); header exact; 5/5 smooth pts
+    note: f012 piecewise 42-box legend rebuilt (mean=0.00, >40=0, PASS); header exact;
+      5/5 smooth pts
   hafsb.mslp_wind_10m:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_wind_10m_bar.png
@@ -130,25 +328,29 @@ model_layer_overrides:
     reference_file: data/reference/tidbits_hafs_vort_850_bar.png
     status: VERIFIED
     header_match: palette VERIFIED, header evidence n/a
-    note: f012 match (mean=12.54, >40=0, PASS; 3/5 active pts >=20; centroid 9.97S,65.35E, approximately 0.2 deg, visually estimated)
+    note: f012 match (mean=12.54, >40=0, PASS; 3/5 active pts >=20; centroid 9.97S,65.35E,
+      approximately 0.2 deg, visually estimated)
   hafsa.height_850_wind:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_height_850_wind_bar.png
     status: VERIFIED
     header_match: exact (Min MSLP 1006.4 mb, Max Wind 32.4 kt)
-    note: f012 piecewise 42-box legend rebuilt (mean=0.00, >40=0, PASS); header exact; 5/5 smooth pts
+    note: f012 piecewise 42-box legend rebuilt (mean=0.00, >40=0, PASS); header exact;
+      5/5 smooth pts
   hafsa.height_700_wind:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_height_700_wind_bar.png
     status: VERIFIED
     header_match: exact (Min MSLP 1006.4 mb, Max Wind 33.4 kt)
-    note: f012 piecewise 42-box legend rebuilt (mean=0.00, >40=0, PASS); header exact; 5/5 smooth pts
+    note: f012 piecewise 42-box legend rebuilt (mean=0.00, >40=0, PASS); header exact;
+      5/5 smooth pts
   hafsa.vort_500mb:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_vort_500_bar.png
     status: VERIFIED
     header_match: palette VERIFIED, header evidence n/a
-    note: f012 match (mean=7.68, >40=0, PASS; 5/5 active pts >=20; centroid 10.16S,65.34E, approximately 0.2 deg, visually estimated)
+    note: f012 match (mean=7.68, >40=0, PASS; 5/5 active pts >=20; centroid 10.16S,65.34E,
+      approximately 0.2 deg, visually estimated)
   hafsb.vort_850mb:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_vort_850_bar.png

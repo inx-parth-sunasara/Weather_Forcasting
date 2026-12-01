@@ -402,6 +402,8 @@ pipeline_layers:
         start: 0
         end: 48
         step: 3
+    palette_family: WIND_UPPER_KT
+    hrrr_wired: true
   pwat:
     kind: pwat_mslp
     var: PWAT
@@ -466,6 +468,9 @@ pipeline_layers:
         start: 0
         end: 48
         step: 3
+    palette_family: QPF_IN
+    hrrr_apcp_mode: cumulative APCP 0-h acc
+    hrrr_wired: true
   precip_1h:
     kind: qpf_step_1h
     colortable: qpf_pivotal

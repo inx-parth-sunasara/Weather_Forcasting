@@ -4,7 +4,7 @@ app:
   env: "development"
 
 pipeline:
-  default_region: "CONUS"
+  default_region: "CONUS_mercator"
   max_concurrent_workers: 4
   gif_concurrent_workers: 2
   loop_concurrent_workers: 1
