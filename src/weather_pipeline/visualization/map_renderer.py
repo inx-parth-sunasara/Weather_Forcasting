@@ -429,14 +429,59 @@ class MapRenderer:
             ax.add_artist(ab_logo)
 
     @staticmethod
+    def format_tick_label(val: float) -> str:
+        """Format integers without '.0' and strip trailing decimal zeros."""
+        f = float(val)
+        if abs(f - round(f)) < 1e-6:
+            return str(int(round(f)))
+        return f"{f:g}"
+
+    @staticmethod
+    def thin_colorbar_ticks(
+        ticks: list | np.ndarray,
+        norm=None,
+        min_frac_gap: float = 0.045,
+    ) -> list[float]:
+        """Always keep first and last tick; drop overlapping interior ticks."""
+        t_list = [float(t) for t in ticks]
+        if len(t_list) <= 2:
+            return t_list
+
+        def _pos(val: float) -> float:
+            if norm is not None:
+                try:
+                    p = float(norm(val))
+                    if np.isfinite(p):
+                        return p
+                except Exception:
+                    pass
+            lo, hi = t_list[0], t_list[-1]
+            return (val - lo) / (hi - lo) if hi != lo else 0.0
+
+        kept = [t_list[0]]
+        last_pos = _pos(t_list[0])
+        end_pos = _pos(t_list[-1])
+        for t in t_list[1:-1]:
+            p = _pos(t)
+            if (p - last_pos) >= min_frac_gap and (end_pos - p) >= min_frac_gap:
+                kept.append(t)
+                last_pos = p
+        kept.append(t_list[-1])
+        return kept
+
+    @staticmethod
     def horizontal_bar(fig: plt.Figure, artist, ticks: list | np.ndarray, label: str):
-        """Draw horizontal colorbar directly below the map."""
+        """Draw horizontal colorbar directly below the map with non-overlapping tick labels."""
+        norm = getattr(artist, "norm", None)
+        thinned = MapRenderer.thin_colorbar_ticks(ticks, norm=norm)
         bar = fig.colorbar(
             artist,
             cax=fig.add_axes([0.08, 0.024, 0.84, 0.020]),
             orientation="horizontal",
-            ticks=ticks,
+            ticks=thinned,
+            spacing="uniform",
         )
+        bar.ax.set_xticklabels([MapRenderer.format_tick_label(t) for t in thinned])
         bar.ax.tick_params(labelsize=8)
         bar.set_label(label, fontsize=8.5)
         return bar

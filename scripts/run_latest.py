@@ -70,14 +70,18 @@ def print_summary(report: dict) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run latest weather model cycles cleanly.")
-    parser.add_argument("--models", type=str, default="gfs,hrrr", help="Comma-separated model IDs")
+    parser.add_argument("--models", "--model", dest="models", type=str, default="gfs,hrrr", help="Comma-separated model IDs")
     parser.add_argument("--layers", type=str, default=None, help="Optional comma-separated layer IDs")
     parser.add_argument("--mode", type=str, default="full", choices=["full", "verify"], help="Run mode: full (data/output + latest) or verify (data/review only)")
+    parser.add_argument("--profile", type=str, default="full", choices=["smoke", "demo", "full"], help="Run profile: smoke (3h, 6 layers), demo (<=24h), full (all configured)")
+    parser.add_argument("--hours", type=str, default=None, help="Optional comma-separated forecast hours override (e.g. 0,6,24)")
     parser.add_argument("--max-hour", type=int, default=None, help="Optional max forecast hour for --mode verify")
-    parser.add_argument("--cycle", type=str, default=None, help="Optional cycle HH (e.g. 00, 06, 12, 18)")
+    parser.add_argument("--cycle", type=str, default=None, help="Optional cycle: latest | YYYYMMDD_HHz | HH")
     parser.add_argument("--plan", action="store_true", help="Print frame/size/CPU plan without downloading or rendering")
     parser.add_argument("--progressive", action="store_true", help="Process available hours progressively without requiring full cycle")
     parser.add_argument("--dry-run", action="store_true", help="Plan only; no downloads, writes, or deletes")
+    parser.add_argument("--no-gif", action="store_true", help="Skip GIF generation")
+    parser.add_argument("--no-video", action="store_true", help="Skip video loop generation")
     parser.add_argument("--workers", type=int, default=None, help="Shared pool worker count (defaults to config/settings.yaml)")
     parser.add_argument("--output-root", type=str, default=None, help="Optional output root directory")
     parser.add_argument("--storm", type=str, default=None, help="Optional HAFS storm ID (e.g. 97s) or model:storm")
@@ -98,6 +102,8 @@ def main() -> None:
                 for m_id in models:
                     if m_id.startswith("hafs"):
                         storm_overrides[m_id] = tok.lower()
+    hours_override = [int(x.strip()) for x in args.hours.split(",") if x.strip()] if args.hours else None
+    cycle_arg = None if (args.cycle is None or args.cycle.lower() == "latest") else args.cycle
     out_root = Path(args.output_root) if args.output_root else None
     report = run_latest(
         PROJECT_ROOT,
@@ -106,15 +112,19 @@ def main() -> None:
         workers=args.workers,
         output_root=out_root,
         mode=args.mode,
+        profile=args.profile,
+        hours_override=hours_override,
+        no_gif=args.no_gif,
+        no_video=args.no_video,
         max_hour=args.max_hour,
         layers=layers,
-        plan_only=args.plan,
-        cycle_override=args.cycle,
+        plan_only=(args.plan or args.dry_run),
+        cycle_override=cycle_arg,
         progressive=args.progressive,
         storm_overrides=storm_overrides,
         max_storms=args.max_storms,
     )
-    if args.plan:
+    if args.plan or args.dry_run:
         print_plan(report)
         return
     print_summary(report)

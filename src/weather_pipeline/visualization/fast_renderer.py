@@ -532,7 +532,7 @@ class FastTemperatureRenderer:
         raster_rgb = lut_rgb[idx]
         nan_mask = ~np.isfinite(interp)
         if np.any(nan_mask):
-            raster_rgb[nan_mask] = 255
+            raster_rgb[nan_mask] = (217, 217, 217)  # oob_colour #d9d9d9
         if oob_mask is not None:
             raster_rgb[oob_mask] = (217, 217, 217)  # oob_colour #d9d9d9
 

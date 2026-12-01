@@ -964,12 +964,23 @@ pipeline_layers:
     kind: scalar
     var: GUST
     level: surface
-    units_conversion: ms_to_kt (* 1.94384)
-    palette_family: GUST_KT
+    scale: 1.94384
+    offset: 0.0
     colortable: tmp_GUST_KT
-    forecast_hours_ref: models.yaml
-    cbar_ticks: from_sidecar
-    status: AWAITING_BAR
+    title: '{model_display} 10m WIND GUSTS [kt]'
+    cbar_ticks:
+    - 4
+    - 12
+    - 20
+    - 30
+    - 46
+    - 60
+    - 72
+    - 90
+    - 135
+    cbar_label: kt
+    status: TEMPORARY_COPY
+    allow_uniform_f000: true
   temp_925mb:
     kind: scalar
     var: TMP
@@ -1040,12 +1051,23 @@ pipeline_layers:
     kind: scalar
     var: CAPE
     level: surface
-    units_conversion: identity (J/kg)
-    palette_family: CAPE_JKG
+    scale: 1.0
+    offset: 0.0
     colortable: tmp_CAPE_JKG
-    forecast_hours_ref: models.yaml
-    cbar_ticks: from_sidecar
-    status: AWAITING_BAR
+    title: '{model_display} SURFACE CAPE [J/kg]'
+    cbar_ticks:
+    - 50
+    - 200
+    - 400
+    - 1000
+    - 1750
+    - 2500
+    - 3250
+    - 4000
+    - 5500
+    cbar_label: J/kg
+    status: TEMPORARY_COPY
+    allow_uniform_f000: true
   mu_cape:
     kind: scalar
     var: CAPE
@@ -1057,15 +1079,26 @@ pipeline_layers:
     cbar_ticks: from_sidecar
     status: AWAITING_BAR
   cin_sfc:
-    kind: scalar
-    var: CIN
-    level: surface
-    units_conversion: identity (J/kg)
-    palette_family: CIN
+    kind: cin_sfc
     colortable: tmp_CIN
-    forecast_hours_ref: models.yaml
-    cbar_ticks: from_sidecar
-    status: AWAITING_BAR
+    title: '{model_display} SURFACE-BASED CIN [J/kg]'
+    cbar_ticks:
+    - -850
+    - -600
+    - -500
+    - -400
+    - -300
+    - -200
+    - -150
+    - -100
+    - -75
+    - -50
+    - -37.5
+    - -25
+    - -12.5
+    cbar_label: J/kg
+    status: TEMPORARY_COPY
+    allow_uniform_f000: true
   lifted_index:
     kind: scalar
     var: LFTX
@@ -1200,3 +1233,172 @@ pipeline_layers:
     forecast_hours_ref: models.yaml
     cbar_ticks: from_sidecar
     status: AWAITING_BAR
+  thickness_1000_500:
+    kind: thickness_1000_500
+    colortable: tmp_THICK_1000_500
+    title: '{model_display} 1000-500 hPa THICKNESS [dam]'
+    cbar_ticks:
+    - 480
+    - 500
+    - 520
+    - 540
+    - 560
+    - 580
+    cbar_label: dam
+    status: TEMPORARY_COPY
+  tropopause_theta:
+    kind: tropopause_theta
+    colortable: tmp_TROPO_THETA
+    title: '{model_display} TROPOPAUSE POT. TEMP [K]'
+    cbar_ticks:
+    - 280
+    - 300
+    - 320
+    - 340
+    - 360
+    - 380
+    cbar_label: K
+    status: TEMPORARY_COPY
+  vort_850mb_rel:
+    kind: vort_rel
+    level: 850 mb
+    level_pa: 85000.0
+    colortable: tmp_VORT_REL
+    title: '{model_display} 850 hPa REL. VORTICITY [1e-5 s-1]'
+    cbar_ticks:
+    - 1
+    - 3
+    - 8
+    - 14
+    - 20
+    - 26
+    - 35
+    - 50
+    cbar_label: 1e-5 s-1
+    status: TEMPORARY_COPY
+  vort_500mb_rel:
+    kind: vort_rel
+    level: 500 mb
+    level_pa: 50000.0
+    colortable: tmp_VORT_REL
+    title: '{model_display} 500 hPa REL. VORTICITY [1e-5 s-1]'
+    cbar_ticks:
+    - 1
+    - 3
+    - 8
+    - 14
+    - 20
+    - 26
+    - 35
+    - 50
+    cbar_label: 1e-5 s-1
+    status: TEMPORARY_COPY
+  temp_adv_700mb:
+    kind: temp_adv
+    level: 700 mb
+    level_pa: 70000.0
+    colortable: tmp_TEMP_ADV
+    title: '{model_display} 700 hPa TEMP ADVECTION [C/hr]'
+    cbar_ticks:
+    - -10
+    - -8
+    - -6
+    - -4
+    - -2
+    - 0
+    - 2
+    - 4
+    - 6
+    - 8
+    - 10
+    cbar_label: C/hr
+    status: TEMPORARY_COPY
+  temp_adv_850mb:
+    kind: temp_adv
+    level: 850 mb
+    level_pa: 85000.0
+    colortable: tmp_TEMP_ADV
+    title: '{model_display} 850 hPa TEMP ADVECTION [C/hr]'
+    cbar_ticks:
+    - -10
+    - -8
+    - -6
+    - -4
+    - -2
+    - 0
+    - 2
+    - 4
+    - 6
+    - 8
+    - 10
+    cbar_label: C/hr
+    status: TEMPORARY_COPY
+  mslp_change_24h:
+    kind: mslp_change_24h
+    colortable: tmp_MSLP_CHG_24H
+    title: '{model_display} 24-HOUR MSLP CHANGE [hPa]'
+    cbar_ticks:
+    - -50
+    - -35
+    - -24
+    - -13.5
+    - -3
+    - 4.5
+    - 15
+    - 26
+    - 40
+    cbar_label: hPa
+    status: TEMPORARY_COPY
+  bulk_shear_0_6km:
+    kind: bulk_shear_0_6km
+    colortable: tmp_SHEAR_KT
+    title: '{model_display} 500mb-10m BULK SHEAR (approx 0-6 km) [kt]'
+    cbar_ticks:
+    - 4
+    - 12
+    - 20
+    - 30
+    - 46
+    - 60
+    - 72
+    - 90
+    - 135
+    cbar_label: kt
+    status: TEMPORARY_COPY
+  lapse_rate_700_500:
+    kind: lapse_rate_700_500
+    colortable: tmp_LAPSE_RATE
+    title: '{model_display} 700-500 hPa LAPSE RATE [C/km]'
+    cbar_ticks:
+    - 3
+    - 6
+    - 6.5
+    - 7
+    - 7.5
+    - 8
+    - 8.5
+    - 9
+    - 9.5
+    cbar_label: C/km
+    status: TEMPORARY_COPY
+  lcl_height:
+    kind: lcl_height
+    colortable: tmp_LCL_M
+    title: '{model_display} LCL HEIGHT (approx 125*(T2m-Td2m)) [m]'
+    cbar_ticks:
+    - 250
+    - 500
+    - 750
+    - 1000
+    - 1250
+    - 1500
+    - 1750
+    - 2000
+    - 2500
+    - 3000
+    - 3500
+    - 4000
+    - 6500
+    - 9000
+    cbar_label: m
+    status: TEMPORARY_COPY

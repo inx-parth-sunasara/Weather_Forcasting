@@ -136,7 +136,66 @@ def required_queries_for_layer_hour(
             {"var": "TMP", "level": "2 m above ground", "tag": "TMP"},
             {"var": "RH", "level": "2 m above ground", "tag": "RH"},
         ])
+    elif kind == "scalar":
+        qs.append({"var": lcfg["var"], "level": lcfg["level"], "tag": lcfg["var"]})
+    elif kind == "thickness_1000_500":
+        qs.extend([
+            {"var": "HGT", "level": "500 mb", "tag": "HGT500"},
+            {"var": "HGT", "level": "1000 mb", "tag": "HGT1000"},
+        ])
+    elif kind == "tropopause_theta":
+        qs.extend([
+            {"var": "TMP", "level": "tropopause", "tag": "TMP_TROP"},
+            {"var": "PRES", "level": "tropopause", "tag": "PRES_TROP"},
+        ])
+    elif kind == "vort_rel":
+        qs.extend([
+            {"var": "ABSV", "level": lcfg["level"], "tag": "ABSV"},
+            {"var": "PRES", "level": "surface", "tag": "PRES_SFC"},
+        ])
+    elif kind == "temp_adv":
+        lv = lcfg["level"]
+        qs.extend([
+            {"var": "UGRD", "level": lv, "tag": "UGRD"},
+            {"var": "VGRD", "level": lv, "tag": "VGRD"},
+            {"var": "TMP", "level": lv, "tag": "TMP"},
+            {"var": "PRES", "level": "surface", "tag": "PRES_SFC"},
+        ])
+    elif kind == "mslp_change_24h" and hour >= 24:
+        qs.extend([
+            {"var": "PRMSL", "level": "mean sea level", "tag": "PRMSL"},
+            {"__extra_hour": hour - 24, "var": "PRMSL", "level": "mean sea level", "tag": "PRMSL"},
+        ])
+    elif kind == "bulk_shear_0_6km":
+        qs.extend([
+            {"var": "UGRD", "level": "500 mb", "tag": "U500"},
+            {"var": "VGRD", "level": "500 mb", "tag": "V500"},
+            {"var": "UGRD", "level": "10 m above ground", "tag": "U10"},
+            {"var": "VGRD", "level": "10 m above ground", "tag": "V10"},
+        ])
+    elif kind == "cin_sfc":
+        qs.append({"var": "CIN", "level": "surface", "tag": "CIN"})
+    elif kind == "lapse_rate_700_500":
+        qs.extend([
+            {"var": "TMP", "level": "700 mb", "tag": "T700"},
+            {"var": "TMP", "level": "500 mb", "tag": "T500"},
+            {"var": "HGT", "level": "700 mb", "tag": "H700"},
+            {"var": "HGT", "level": "500 mb", "tag": "H500"},
+            {"var": "PRES", "level": "surface", "tag": "PRES_SFC"},
+        ])
+    elif kind == "lcl_height":
+        qs.extend([
+            {"var": "TMP", "level": "2 m above ground", "tag": "T2M"},
+            {"var": "DPT", "level": "2 m above ground", "tag": "D2M"},
+        ])
     return qs
+
+
+SMOKE_LAYERS = {
+    "gfs": ["temperature_2m", "dewpoint_2m", "wind_10m_mslp", "cloud_cover_total", "thickness_1000_500", "tropopause_theta"],
+    "hrrr": ["temperature_2m", "dewpoint_2m", "wind_10m_mslp", "cloud_cover_total", "gusts_10m", "cape_sfc"],
+}
+SMOKE_HOURS = {"gfs": [0, 6, 24], "hrrr": [0, 6, 12]}
 
 
 def get_model_layer_plan(
@@ -146,16 +205,34 @@ def get_model_layer_plan(
     cycle: Optional[str] = None,
     max_hour: Optional[int] = None,
     layers_filter: Optional[List[str]] = None,
+    profile: str = "full",
+    hours_override: Optional[List[int]] = None,
 ) -> Tuple[List[str], Dict[str, List[int]]]:
     """Return active layer IDs and required hours map per layer from config."""
     mcfg = settings.models[model]
-    active = [lid for lid in mcfg.get("active_layers", []) if not layers_filter or lid in layers_filter]
-    hours_by_layer = {
-        lid: expand_layer_hours(
-            model, pipeline_layers[lid], model_cfg=mcfg, cycle=cycle, layer_id=lid, max_hour=max_hour
-        )
-        for lid in active
-    }
+    skip_statuses = {"DATA_ONLY", "NEED_BAR", "AWAITING_BAR"}
+    if profile == "smoke" and not layers_filter and model in SMOKE_LAYERS:
+        active = [lid for lid in SMOKE_LAYERS[model] if lid in pipeline_layers]
+    else:
+        active = [
+            lid for lid in mcfg.get("active_layers", [])
+            if (not layers_filter or lid in layers_filter)
+            and pipeline_layers.get(lid, {}).get("status") not in skip_statuses
+        ]
+    eff_max = 24 if (profile == "demo" and max_hour is None) else max_hour
+    hours_by_layer: Dict[str, List[int]] = {}
+    for lid in active:
+        if hours_override is not None:
+            hrs = sorted(hours_override)
+        elif profile == "smoke" and model in SMOKE_HOURS:
+            hrs = list(SMOKE_HOURS[model])
+        elif profile == "smoke" and model.startswith("hafs"):
+            hrs = expand_layer_hours(model, pipeline_layers[lid], model_cfg=mcfg, cycle=cycle, layer_id=lid, max_hour=eff_max)[:3]
+        else:
+            hrs = expand_layer_hours(model, pipeline_layers[lid], model_cfg=mcfg, cycle=cycle, layer_id=lid, max_hour=eff_max)
+        if pipeline_layers[lid].get("kind") == "mslp_change_24h":
+            hrs = [h for h in hrs if h >= 24]
+        hours_by_layer[lid] = hrs
     return active, hours_by_layer
 
 
@@ -214,19 +291,27 @@ def resolve_latest_complete_cycle(
 ) -> Tuple[str, str]:
     """Resolve the newest cycle that has ALL required hours (or f000+ in progressive mode)."""
     ref_dt = (now_utc or datetime.now(timezone.utc)) - timedelta(minutes=int(model_cfg.get("latency_minutes", 0)))
-    if cycle_override:
+    explicit_date: Optional[str] = None
+    if cycle_override and "_" in str(cycle_override):
+        parts_c = str(cycle_override).strip().split("_", 1)
+        explicit_date = parts_c[0]
+        cycle_list = [parts_c[1].lower().rstrip("z").zfill(2)]
+    elif cycle_override:
         cycle_list = [str(cycle_override).lower().rstrip("z").zfill(2)]
     else:
         cycle_list = HOURLY_CYCLES if model == "hrrr" else STANDARD_CYCLES
     idx_pattern = model_cfg["file_patterns"]["index"]
 
     candidates: List[Tuple[str, str]] = []
-    for day_offset in range(lookback_days + 1):
-        d_str = (ref_dt - timedelta(days=day_offset)).strftime("%Y%m%d")
-        for cyc in cycle_list:
-            cyc_dt = datetime.strptime(f"{d_str}{cyc}", "%Y%m%d%H").replace(tzinfo=timezone.utc)
-            if cyc_dt <= ref_dt:
-                candidates.append((d_str, cyc))
+    if explicit_date:
+        candidates.append((explicit_date, cycle_list[0]))
+    else:
+        for day_offset in range(lookback_days + 1):
+            d_str = (ref_dt - timedelta(days=day_offset)).strftime("%Y%m%d")
+            for cyc in cycle_list:
+                cyc_dt = datetime.strptime(f"{d_str}{cyc}", "%Y%m%d%H").replace(tzinfo=timezone.utc)
+                if cyc_dt <= ref_dt:
+                    candidates.append((d_str, cyc))
 
     for d_str, cyc in candidates:
         cyc_hours_by_layer = {
@@ -840,6 +925,59 @@ def _render_frame_task(job: Dict[str, Any]) -> Dict[str, Any]:
         tk, lats, lons, meta = GribReader.read_message(hour_paths[h][("TMP", "2 m above ground", None)], 1, lat_b, lon_b)
         rh, _, _, _ = GribReader.read_message(hour_paths[h][("RH", "2 m above ground", None)], 1, lat_b, lon_b)
         vals = compute_nws_heat_index_f(UnitConverter.kelvin_to_fahrenheit(tk), rh)
+    elif kind == "scalar":
+        raw, lats, lons, meta = GribReader.read_message(hour_paths[h][(lcfg["var"], lcfg["level"], None)], 1, lat_b, lon_b)
+        vals = raw * float(lcfg.get("scale", 1.0)) + float(lcfg.get("offset", 0.0))
+    elif kind == "thickness_1000_500":
+        from ..processing.derived import thickness_1000_500_dam
+        h500, lats, lons, meta = GribReader.read_message(hour_paths[h][("HGT", "500 mb", None)], 1, lat_b, lon_b)
+        h1000, _, _, _ = GribReader.read_message(hour_paths[h][("HGT", "1000 mb", None)], 1, lat_b, lon_b)
+        vals = thickness_1000_500_dam(h500, h1000)
+    elif kind == "tropopause_theta":
+        from ..processing.derived import tropopause_theta_k
+        tt, lats, lons, meta = GribReader.read_message(hour_paths[h][("TMP", "tropopause", None)], 1, lat_b, lon_b)
+        pt, _, _, _ = GribReader.read_message(hour_paths[h][("PRES", "tropopause", None)], 1, lat_b, lon_b)
+        vals = tropopause_theta_k(tt, pt)
+    elif kind == "vort_rel":
+        from ..processing.derived import relative_vorticity_1e5
+        absv, lats, lons, meta = GribReader.read_message(hour_paths[h][("ABSV", lcfg["level"], None)], 1, lat_b, lon_b)
+        psfc, _, _, _ = GribReader.read_message(hour_paths[h][("PRES", "surface", None)], 1, lat_b, lon_b)
+        vals = np.where(psfc < float(lcfg["level_pa"]), np.nan, relative_vorticity_1e5(absv, lats))
+    elif kind == "temp_adv":
+        from ..processing.derived import temperature_advection_c_per_hr
+        lv = lcfg["level"]
+        u, lats, lons, meta = GribReader.read_message(hour_paths[h][("UGRD", lv, None)], 1, lat_b, lon_b)
+        v, _, _, _ = GribReader.read_message(hour_paths[h][("VGRD", lv, None)], 1, lat_b, lon_b)
+        tk, _, _, _ = GribReader.read_message(hour_paths[h][("TMP", lv, None)], 1, lat_b, lon_b)
+        psfc, _, _, _ = GribReader.read_message(hour_paths[h][("PRES", "surface", None)], 1, lat_b, lon_b)
+        vals = np.where(psfc < float(lcfg["level_pa"]), np.nan, temperature_advection_c_per_hr(u, v, tk, lats, lons, smooth_passes=1))
+    elif kind == "mslp_change_24h":
+        from ..processing.derived import mslp_change_24h_hpa
+        p_cur, lats, lons, meta = GribReader.read_message(hour_paths[h][("PRMSL", "mean sea level", None)], 1, lat_b, lon_b)
+        p_prev, _, _, _ = GribReader.read_message(hour_paths[h - 24][("PRMSL", "mean sea level", None)], 1, lat_b, lon_b)
+        vals = mslp_change_24h_hpa(p_cur, p_prev, forecast_hour=h)
+    elif kind == "bulk_shear_0_6km":
+        from ..processing.derived import bulk_shear_kt
+        u5, lats, lons, meta = GribReader.read_message(hour_paths[h][("UGRD", "500 mb", None)], 1, lat_b, lon_b)
+        v5, _, _, _ = GribReader.read_message(hour_paths[h][("VGRD", "500 mb", None)], 1, lat_b, lon_b)
+        u10, _, _, _ = GribReader.read_message(hour_paths[h][("UGRD", "10 m above ground", None)], 1, lat_b, lon_b)
+        v10, _, _, _ = GribReader.read_message(hour_paths[h][("VGRD", "10 m above ground", None)], 1, lat_b, lon_b)
+        vals = bulk_shear_kt(u5, v5, u10, v10)
+    elif kind == "cin_sfc":
+        vals, lats, lons, meta = GribReader.read_message(hour_paths[h][("CIN", "surface", None)], 1, lat_b, lon_b)
+    elif kind == "lapse_rate_700_500":
+        from ..processing.derived import lapse_rate_700_500_c_per_km
+        t7, lats, lons, meta = GribReader.read_message(hour_paths[h][("TMP", "700 mb", None)], 1, lat_b, lon_b)
+        t5, _, _, _ = GribReader.read_message(hour_paths[h][("TMP", "500 mb", None)], 1, lat_b, lon_b)
+        h7, _, _, _ = GribReader.read_message(hour_paths[h][("HGT", "700 mb", None)], 1, lat_b, lon_b)
+        h5, _, _, _ = GribReader.read_message(hour_paths[h][("HGT", "500 mb", None)], 1, lat_b, lon_b)
+        psfc, _, _, _ = GribReader.read_message(hour_paths[h][("PRES", "surface", None)], 1, lat_b, lon_b)
+        vals = np.where(psfc < 70000.0, np.nan, lapse_rate_700_500_c_per_km(t7, t5, h5, h7))
+    elif kind == "lcl_height":
+        from ..processing.derived import lcl_height_m
+        t2, lats, lons, meta = GribReader.read_message(hour_paths[h][("TMP", "2 m above ground", None)], 1, lat_b, lon_b)
+        d2, _, _, _ = GribReader.read_message(hour_paths[h][("DPT", "2 m above ground", None)], 1, lat_b, lon_b)
+        vals = lcl_height_m(t2 - 273.15, d2 - 273.15)
     else:
         raise ValueError(f"Unsupported layer kind: {kind}")
 
@@ -1052,6 +1190,8 @@ def build_execution_plan(
     layers: Optional[List[str]] = None,
     cycle_override: Optional[str] = None,
     max_storms: Optional[int] = None,
+    profile: str = "full",
+    hours_override: Optional[List[int]] = None,
 ) -> Dict[str, Any]:
     """Compute --plan report without any network calls, downloads, or renders.
 
@@ -1101,7 +1241,8 @@ def build_execution_plan(
             if cyc_lbl == "default_hourly":
                 cyc_arg = "01"
             active, hrs_map = get_model_layer_plan(
-                settings, pipeline_layers, model, cycle=cyc_arg, max_hour=eff_max_h, layers_filter=layers
+                settings, pipeline_layers, model, cycle=cyc_arg, max_hour=eff_max_h,
+                layers_filter=layers, profile=profile, hours_override=hours_override,
             )
             unique_hrs = sorted({h for hrs in hrs_map.values() for h in hrs})
             pngs_cyc = sum(len(v) for v in hrs_map.values()) * storms_mult
@@ -1173,10 +1314,14 @@ def run_latest(
     max_storms: Optional[int] = None,
     gif_workers: Optional[int] = None,
     loop_workers: Optional[int] = None,
+    profile: str = "full",
+    hours_override: Optional[List[int]] = None,
+    no_gif: bool = False,
+    no_video: bool = False,
 ) -> Dict[str, Any]:
     """Execute --plan, dry-run, verify mode, or full latest-cycle parallel pipeline."""
     if plan_only:
-        return build_execution_plan(
+        plan_kwargs: Dict[str, Any] = dict(
             project_root=project_root,
             models=models,
             mode=mode,
@@ -1185,6 +1330,11 @@ def run_latest(
             cycle_override=cycle_override,
             max_storms=max_storms,
         )
+        if profile != "full":
+            plan_kwargs["profile"] = profile
+        if hours_override is not None:
+            plan_kwargs["hours_override"] = hours_override
+        return build_execution_plan(**plan_kwargs)
 
     import resource
     from concurrent.futures import ProcessPoolExecutor, FIRST_COMPLETED, wait
@@ -1248,8 +1398,14 @@ def run_latest(
                 region = mcfg.get("default_region", settings.branding.get("default_region", "CONUS_mercator"))
                 reg_cfg = settings.regions[region]
                 model_display = mcfg.get("name", model.upper())
+                cyc_init = (str(cycle_override).split("_")[-1].rstrip("z").zfill(2) if cycle_override else None)
+                plan_kw1: Dict[str, Any] = dict(cycle=cyc_init, max_hour=eff_max_hour, layers_filter=layers)
+                if profile != "full":
+                    plan_kw1["profile"] = profile
+                if hours_override is not None:
+                    plan_kw1["hours_override"] = hours_override
                 active_layers, hours_by_layer = get_model_layer_plan(
-                    settings, pipeline_layers, model, cycle=cycle_override, max_hour=eff_max_hour, layers_filter=layers
+                    settings, pipeline_layers, model, **plan_kw1
                 )
 
                 src_cfg_prim = mcfg["sources"]["primary"]
@@ -1312,8 +1468,13 @@ def run_latest(
                     eff_model_display = f"{base_model_display} ({storm_id.upper()})" if storm_id else base_model_display
 
                     # Re-expand hours using the resolved cycle (e.g. HRRR 00/06/12/18z -> f48 vs hourly -> f18)
+                    plan_kw2: Dict[str, Any] = dict(cycle=cycle_str, max_hour=eff_max_hour, layers_filter=layers)
+                    if profile != "full":
+                        plan_kw2["profile"] = profile
+                    if hours_override is not None:
+                        plan_kw2["hours_override"] = hours_override
                     active_layers, hours_by_layer = get_model_layer_plan(
-                        settings, pipeline_layers, model, cycle=cycle_str, max_hour=eff_max_hour, layers_filter=layers
+                        settings, pipeline_layers, model, **plan_kw2
                     )
                     run_id = f"{date_str}_{cycle_str}z"
 

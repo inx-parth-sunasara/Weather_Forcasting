@@ -35,8 +35,9 @@ class GifGenerator:
         for hex_c in temp_cfg.get("colors", []):
             h = hex_c.lstrip("#")
             table_rgbs.append(tuple(int(h[i:i+2], 16) for i in (0, 2, 4)))
-        if temp_cfg.get("over"):
-            h = temp_cfg["over"].lstrip("#")
+        over_val = temp_cfg.get("over")
+        if isinstance(over_val, str) and over_val.startswith("#"):
+            h = over_val.lstrip("#")
             table_rgbs.append(tuple(int(h[i:i+2], 16) for i in (0, 2, 4)))
         table_unique = list(dict.fromkeys(table_rgbs))
 
@@ -45,21 +46,24 @@ class GifGenerator:
         reserved = [(255, 255, 255), (0, 0, 0)]
         reserved_buckets = {(r >> 3, g >> 3, b >> 3) for r, g, b in reserved}
         effective_ui_count = max(10, 256 - len(table_unique) - len(reserved))
-        table_arr = np.array(table_unique) if table_unique else np.array([[255, 255, 255]])
+        table_f = np.array(table_unique, dtype=np.float32) if table_unique else np.array([[255, 255, 255]], dtype=np.float32)
         dist_thresh = 8.0 if len(table_unique) >= 120 else 2.0
+        dist_thresh_sq = float(dist_thresh * dist_thresh)
         all_parts = []
         for im in sample_images:
-            arr = np.array(im)
+            arr = np.asarray(im)
             sub = arr[::2, ::2, :].reshape(-1, 3)
             # Exclude near-white and near-black so mediancut doesn't create a 5-bit bucket collision with reserved
             not_extremes = ~((sub.min(axis=1) >= 248) | (sub.max(axis=1) <= 8))
             sub_mid = sub[not_extremes]
             if len(sub_mid) == 0:
                 continue
-            for start in range(0, len(sub_mid), 50_000):
-                chunk = sub_mid[start:start + 50_000]
-                min_dists = np.min(np.linalg.norm(chunk[:, None, :] - table_arr[None, :, :], axis=-1), axis=-1)
-                filtered = chunk[min_dists > dist_thresh]
+            for start in range(0, len(sub_mid), 20_000):
+                chunk = sub_mid[start:start + 20_000]
+                chunk_f = chunk.astype(np.float32)
+                delta = chunk_f[:, None, :] - table_f[None, :, :]
+                min_dists_sq = np.min(np.sum(delta * delta, axis=-1), axis=-1)
+                filtered = chunk[min_dists_sq > dist_thresh_sq]
                 if len(filtered) > 0:
                     all_parts.append(filtered)
 
@@ -83,6 +87,18 @@ class GifGenerator:
         pal_img.putpalette(flat_pal)
         return pal_img
 
+    @staticmethod
+    def _load_and_resize_frame(frame_path: Path, target_width: Optional[int]) -> Image.Image:
+        """Load one frame as RGB and downscale with BOX resampling if wider than target_width."""
+        with Image.open(frame_path) as raw:
+            im = raw.convert("RGB")
+        if target_width and im.width > target_width:
+            target_height = int(round(target_width * im.height / im.width))
+            resized = im.resize((target_width, target_height), Image.Resampling.BOX)
+            im.close()
+            return resized
+        return im
+
     @classmethod
     def create_gif(
         cls,
@@ -104,15 +120,37 @@ class GifGenerator:
 
         dest_path.parent.mkdir(parents=True, exist_ok=True)
 
+        # Streaming path: when return_resized is False and colortables_cfg is provided,
+        # build palette from sampled frames first, then quantize one frame at a time
+        # so only 1 RGB image is held in memory at once.
+        if not return_resized and colortables_cfg:
+            step = max(1, len(frame_paths) // 8)
+            sample_indices = list(range(0, len(frame_paths), step))
+            sample_subset = [cls._load_and_resize_frame(frame_paths[i], target_width) for i in sample_indices]
+            palette_im = cls.build_colortable_palette(colortables_cfg, sample_subset, colortable_key=colortable_key)
+            for sim in sample_subset:
+                sim.close()
+            del sample_subset
+
+            quantized_images = []
+            for p in frame_paths:
+                im = cls._load_and_resize_frame(p, target_width)
+                quantized_images.append(im.quantize(palette=palette_im, dither=Image.Dither.NONE))
+                im.close()
+
+            out_path = cls._save_quantized_gif(
+                quantized_images=quantized_images,
+                dest_path=dest_path,
+                duration_ms=duration_ms,
+                pause_last_ms=pause_last_ms,
+                loop=loop,
+                optimize=optimize,
+                latest_path=latest_path,
+            )
+            return out_path
+
         # 1. Load and downscale frames (BOX resampling preserves block color integrity)
-        loaded_images = []
-        for p in frame_paths:
-            with Image.open(p) as raw:
-                im = raw.convert("RGB")
-            if target_width and im.width > target_width:
-                target_height = int(round(target_width * im.height / im.width))
-                im = im.resize((target_width, target_height), Image.Resampling.BOX)
-            loaded_images.append(im)
+        loaded_images = [cls._load_and_resize_frame(p, target_width) for p in frame_paths]
 
         out_path = cls._encode_and_save_gif(
             loaded_images=loaded_images,
@@ -124,38 +162,22 @@ class GifGenerator:
             loop=loop,
             optimize=optimize,
             latest_path=latest_path,
+            release_inputs=not return_resized,
         )
         return (out_path, loaded_images) if return_resized else out_path
 
     @classmethod
-    def _encode_and_save_gif(
+    def _save_quantized_gif(
         cls,
-        loaded_images: List[Image.Image],
+        quantized_images: List[Image.Image],
         dest_path: Path,
-        colortables_cfg: Optional[Dict[str, Any]] = None,
-        colortable_key: str = "temperature",
         duration_ms: Union[int, List[int]] = 600,
         pause_last_ms: int = 1500,
         loop: int = 0,
         optimize: bool = True,
         latest_path: Optional[Path] = None,
     ) -> Path:
-        """Build colortable palette, quantize frames, and save animated GIF."""
-        # 2. Build fixed palette from colortable + non-contour UI sample
-        if colortables_cfg:
-            sample_subset = [loaded_images[i] for i in range(0, len(loaded_images), max(1, len(loaded_images) // 8))]
-            palette_im = cls.build_colortable_palette(colortables_cfg, sample_subset, colortable_key=colortable_key)
-        else:
-            sample_pixels = np.concatenate([np.array(im)[::8, ::8, :] for im in loaded_images[::2]], axis=0)
-            sample_im = Image.fromarray(sample_pixels)
-            palette_im = sample_im.quantize(colors=256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
-
-        quantized_images = [
-            im.quantize(palette=palette_im, dither=Image.Dither.NONE)
-            for im in loaded_images
-        ]
-
-        # 3. Calculate per-frame duration list
+        """Save pre-quantized P-mode frames as an animated GIF."""
         if isinstance(duration_ms, int):
             durations = [duration_ms] * len(quantized_images)
             if len(durations) > 0 and pause_last_ms > 0:
@@ -163,7 +185,6 @@ class GifGenerator:
         else:
             durations = list(duration_ms)
 
-        # 4. Save animated GIF
         quantized_images[0].save(
             dest_path,
             save_all=True,
@@ -179,6 +200,49 @@ class GifGenerator:
             shutil.copy2(dest_path, latest_path)
 
         return dest_path
+
+    @classmethod
+    def _encode_and_save_gif(
+        cls,
+        loaded_images: List[Image.Image],
+        dest_path: Path,
+        colortables_cfg: Optional[Dict[str, Any]] = None,
+        colortable_key: str = "temperature",
+        duration_ms: Union[int, List[int]] = 600,
+        pause_last_ms: int = 1500,
+        loop: int = 0,
+        optimize: bool = True,
+        latest_path: Optional[Path] = None,
+        release_inputs: bool = False,
+    ) -> Path:
+        """Build colortable palette, quantize frames, and save animated GIF."""
+        # 2. Build fixed palette from colortable + non-contour UI sample
+        if colortables_cfg:
+            sample_subset = [loaded_images[i] for i in range(0, len(loaded_images), max(1, len(loaded_images) // 8))]
+            palette_im = cls.build_colortable_palette(colortables_cfg, sample_subset, colortable_key=colortable_key)
+        else:
+            sample_pixels = np.concatenate([np.asarray(im)[::8, ::8, :] for im in loaded_images[::2]], axis=0)
+            sample_im = Image.fromarray(sample_pixels)
+            palette_im = sample_im.quantize(colors=256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+
+        quantized_images = [
+            im.quantize(palette=palette_im, dither=Image.Dither.NONE)
+            for im in loaded_images
+        ]
+        if release_inputs:
+            for im in loaded_images:
+                im.close()
+            loaded_images.clear()
+
+        return cls._save_quantized_gif(
+            quantized_images=quantized_images,
+            dest_path=dest_path,
+            duration_ms=duration_ms,
+            pause_last_ms=pause_last_ms,
+            loop=loop,
+            optimize=optimize,
+            latest_path=latest_path,
+        )
 
     @staticmethod
     def validate_gif(
@@ -208,14 +272,19 @@ class GifGenerator:
 
                 if pre_resized_images is not None and pre_resized_images[idx].size == (target_w, target_h):
                     png_res = pre_resized_images[idx]
+                    close_png_res = False
                 else:
                     with Image.open(png_path) as raw:
                         png = raw.convert("RGB")
-                    png_res = png.resize((target_w, target_h), Image.Resampling.BOX)
+                    png_res = png.resize((target_w, target_h), Image.Resampling.BOX) if png.size != (target_w, target_h) else png
+                    if png_res is not png:
+                        png.close()
+                    close_png_res = True
 
-                g_arr = np.array(gif_frame).astype(float)
-                p_arr = np.array(png_res).astype(float)
-                diff = np.linalg.norm(g_arr - p_arr, axis=-1)
+                g_arr = np.asarray(gif_frame, dtype=np.float32)
+                p_arr = np.asarray(png_res, dtype=np.float32)
+                delta = g_arr - p_arr
+                diff = np.sqrt(np.sum(delta * delta, axis=-1))
 
                 mean_dist = float(diff.mean())
                 p99_dist = float(np.percentile(diff, 99))
@@ -228,7 +297,11 @@ class GifGenerator:
                 for name, (y, x) in pts.items():
                     yy = min(y, target_h - 1)
                     xx = min(x, target_w - 1)
-                    spots[name] = float(np.linalg.norm(g_arr[yy, xx] - p_arr[yy, xx]))
+                    spots[name] = float(diff[yy, xx])
+
+                gif_frame.close()
+                if close_png_res:
+                    png_res.close()
 
                 passed = (mean_dist < pass_mean_threshold) and (cb_diff < pass_cb_threshold)
                 if not passed:

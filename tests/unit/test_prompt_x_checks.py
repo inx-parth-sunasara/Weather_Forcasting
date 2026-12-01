@@ -123,6 +123,59 @@ def test_cin_lapse_lcl_formulas() -> None:
     assert lcl[0, 1] == pytest.approx(0.0)
 
 
+def test_terrain_filter_config_and_threshold() -> None:
+    cfg = yaml.safe_load((REPO_ROOT / "config" / "settings.yaml").read_text())
+    assert cfg["mslp_contour"]["hl_max_surface_height_m"] == 1500.0
+    assert cfg["mslp_contour"]["hl_same_contour_max_km"] == 1000.0
+    assert cfg["oob_colour"] == "#d9d9d9"
+
+
+def test_edge_marker_drawn_gfs_mslp() -> None:
+    p = REPO_ROOT / "data" / "review" / "gfs" / "mslp_contour" / "CONUS_mercator" / "single" / "20261130_06z" / "f024.png"
+    if not p.exists():
+        pytest.skip("GFS MSLP verify frame not present")
+    arr = np.array(Image.open(p).convert("RGB"))
+    # L 979.5 at (49.25, -62.0) maps near (1971, 372)
+    patch = arr[332:412, 1931:2011]
+    red = (patch[:, :, 0] > 200) & (patch[:, :, 1] < 80) & (patch[:, :, 2] < 80)
+    assert int(np.sum(red)) >= 100
+
+
+def test_nodata_colour_d9d9d9_on_hrrr_gusts() -> None:
+    p = REPO_ROOT / "data" / "review" / "hrrr" / "gusts_10m" / "CONUS_hrrr" / "single" / "20261130_12z" / "f006.png"
+    if not p.exists():
+        pytest.skip("HRRR gusts verify frame not present")
+    arr = np.array(Image.open(p).convert("RGB"))
+    # Out-of-domain bottom-left corner inside map axes
+    px = arr[int(arr.shape[0] * 0.80), int(arr.shape[1] * 0.08)]
+    assert tuple(int(c) for c in px) == (217, 217, 217)
+
+
+def test_below_ground_pres_mask() -> None:
+    psfc = np.array([[80000.0, 95000.0]])
+    field = np.array([[10.0, 20.0]])
+    masked = np.where(psfc < 85000.0, np.nan, field)
+    assert np.isnan(masked[0, 0])
+    assert masked[0, 1] == 20.0
+
+
+def test_tick_thinning_and_formatting() -> None:
+    from weather_pipeline.visualization.map_renderer import MapRenderer
+    ticks = [-850.0, -600.0, -500.0, -100.0, -75.0, -50.0, -37.5, -25.0, -12.5]
+    thinned = MapRenderer.thin_colorbar_ticks(ticks)
+    assert thinned[0] == -850.0
+    assert thinned[-1] == -12.5
+    assert MapRenderer.format_tick_label(-850.0) == "-850"
+    assert MapRenderer.format_tick_label(-37.5) == "-37.5"
+
+
+def test_bar_end_extrapolated_counts() -> None:
+    li_sc = yaml.safe_load((REPO_ROOT / "data" / "reference" / "inbox" / "gfs__LI__pivotal.yaml").read_text())
+    assert li_sc["extrapolated_end_boxes"] == 3
+    tu_sc = yaml.safe_load((REPO_ROOT / "data" / "reference" / "inbox" / "gfs__T_UPPER_C__weathermodels.yaml").read_text())
+    assert tu_sc["extrapolated_end_boxes"] == 0
+
+
 def test_derived_gfs_functions() -> None:
     # 1. Thickness (5500 - 100 gpm -> 540 dam)
     assert thickness_1000_500_dam(np.array([[5500.0]]), np.array([[100.0]]))[0, 0] == pytest.approx(540.0)

@@ -222,7 +222,7 @@ class ContourOverlay:
                     & (lon_2d < bounds["lon_max"] - 1.2)
                 )
                 pad_w = 22
-                is_limited_area = (lats_c.ndim == 2) or bool(grid_proj and grid_proj.get("gridType") != "regular_ll")
+                is_limited_area = bool(grid_proj and grid_proj.get("gridType") != "regular_ll")
                 mask_edge = np.zeros_like(mask_box, dtype=bool)
                 if is_limited_area and hpa.shape[0] > 2 * pad_w + 2 and hpa.shape[1] > 2 * pad_w + 2:
                     mask_edge[pad_w:-pad_w, pad_w:-pad_w] = True
