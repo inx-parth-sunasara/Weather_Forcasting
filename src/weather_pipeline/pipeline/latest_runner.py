@@ -136,6 +136,12 @@ def required_queries_for_layer_hour(
             {"var": "TMP", "level": "2 m above ground", "tag": "TMP"},
             {"var": "RH", "level": "2 m above ground", "tag": "RH"},
         ])
+    elif kind == "wind_chill":
+        qs.extend([
+            {"var": "TMP", "level": "2 m above ground", "tag": "TMP"},
+            {"var": "UGRD", "level": "10 m above ground", "tag": "UGRD"},
+            {"var": "VGRD", "level": "10 m above ground", "tag": "VGRD"},
+        ])
     elif kind == "scalar":
         qs.append({"var": lcfg["var"], "level": lcfg["level"], "tag": lcfg["var"]})
     elif kind == "thickness_1000_500":
@@ -925,6 +931,12 @@ def _render_frame_task(job: Dict[str, Any]) -> Dict[str, Any]:
         tk, lats, lons, meta = GribReader.read_message(hour_paths[h][("TMP", "2 m above ground", None)], 1, lat_b, lon_b)
         rh, _, _, _ = GribReader.read_message(hour_paths[h][("RH", "2 m above ground", None)], 1, lat_b, lon_b)
         vals = compute_nws_heat_index_f(UnitConverter.kelvin_to_fahrenheit(tk), rh)
+    elif kind == "wind_chill":
+        from ..processing.derived import wind_chill_f
+        tk, lats, lons, meta = GribReader.read_message(hour_paths[h][("TMP", "2 m above ground", None)], 1, lat_b, lon_b)
+        u, _, _, _ = GribReader.read_message(hour_paths[h][("UGRD", "10 m above ground", None)], 1, lat_b, lon_b)
+        v, _, _, _ = GribReader.read_message(hour_paths[h][("VGRD", "10 m above ground", None)], 1, lat_b, lon_b)
+        vals = wind_chill_f(UnitConverter.kelvin_to_fahrenheit(tk), np.hypot(u, v) * 2.23693629)
     elif kind == "scalar":
         raw, lats, lons, meta = GribReader.read_message(hour_paths[h][(lcfg["var"], lcfg["level"], None)], 1, lat_b, lon_b)
         vals = raw * float(lcfg.get("scale", 1.0)) + float(lcfg.get("offset", 0.0))
@@ -1008,7 +1020,7 @@ def _render_frame_task(job: Dict[str, Any]) -> Dict[str, Any]:
         cbar_ticks=lcfg["cbar_ticks"], cbar_label=lcfg["cbar_label"],
         under_white=bool(lcfg.get("under_white", False)), vector_overlay_im=vec_im,
         show_station_numbers=bool(lcfg.get("show_station_numbers", False)),
-        allow_uniform=(bool(lcfg.get("allow_uniform_f000", False)) and h == 0),
+        allow_uniform=(bool(lcfg.get("allow_uniform", False)) or (bool(lcfg.get("allow_uniform_f000", False)) and h == 0)),
         grid_proj=meta.get("grid_proj"),
     )
     import resource

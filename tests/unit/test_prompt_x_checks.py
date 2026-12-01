@@ -211,3 +211,18 @@ def test_derived_gfs_functions() -> None:
     # 6. Bulk shear
     sh = bulk_shear_kt(np.array([[30.0]]), np.array([[0.0]]), np.array([[10.0]]), np.array([[0.0]]))[0, 0]
     assert sh == pytest.approx(20.0 * 1.94384, rel=1e-4)
+
+
+def test_heat_index_and_wind_chill_nws() -> None:
+    from weather_pipeline.processing.derived import heat_index_f, wind_chill_f
+
+    # Heat index: T=90 F, RH=70% -> 105.9 +/- 0.5; T=75 F -> 75.0
+    hi = heat_index_f(np.array([[90.0, 75.0]]), np.array([[70.0, 70.0]]))
+    assert hi[0, 0] == pytest.approx(105.9, abs=0.5)
+    assert hi[0, 1] == pytest.approx(75.0)
+
+    # Wind chill: T=0 F, V=15 mph -> -19.4 +/- 0.5; V=2 mph -> 0.0; T=55 F -> 55.0
+    wc = wind_chill_f(np.array([[0.0, 0.0, 55.0]]), np.array([[15.0, 2.0, 15.0]]))
+    assert wc[0, 0] == pytest.approx(-19.4, abs=0.5)
+    assert wc[0, 1] == pytest.approx(0.0)
+    assert wc[0, 2] == pytest.approx(55.0)

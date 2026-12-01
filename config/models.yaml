@@ -46,6 +46,9 @@ models:
     - precip_48h
     - precip_120h
     - heat_index
+    - wind_chill
+    - hgt_500mb
+    - dswrf_sfc
     sources:
       primary:
         type: aws_s3
@@ -72,6 +75,8 @@ models:
         start: 48
       precip_120h:
         start: 120
+      dswrf_sfc:
+        start: 3
     forecast_schedule:
       step_hours: 3
       max_forecast_hour: 384
@@ -200,6 +205,12 @@ models:
     - wind_10m_mslp
     - precip_1h
     - pwat
+    - reflectivity_comp
+    - wv_sat
+    - hail_sfc
+    - lightning
+    - heat_index
+    - wind_chill
     sources:
       primary:
         type: aws_s3

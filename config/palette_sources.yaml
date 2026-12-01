@@ -337,6 +337,110 @@ palettes:
       captured_cycle: 20261201_00z
       captured_hour: f006
     client_approval: PENDING_EVIDENCE
+  tmp_PTYPE_RAIN:
+    status: TEMPORARY_COPY
+    site: pivotal
+    source: pivotal
+    evidence:
+      bar_image: gfs__PTYPE_RAIN__pivotal.png
+      sidecar: gfs__PTYPE_RAIN__pivotal.yaml
+      captured_cycle: unknown
+      captured_hour: unknown
+    client_approval: PENDING_EVIDENCE
+  tmp_PTYPE_SNOW:
+    status: TEMPORARY_COPY
+    site: pivotal
+    source: pivotal
+    evidence:
+      bar_image: gfs__PTYPE_SNOW__pivotal.png
+      sidecar: gfs__PTYPE_SNOW__pivotal.yaml
+      captured_cycle: unknown
+      captured_hour: unknown
+    client_approval: PENDING_EVIDENCE
+  tmp_PTYPE_FRZR:
+    status: TEMPORARY_COPY
+    site: pivotal
+    source: pivotal
+    evidence:
+      bar_image: gfs__PTYPE_FRZR__pivotal.png
+      sidecar: gfs__PTYPE_FRZR__pivotal.yaml
+      captured_cycle: unknown
+      captured_hour: unknown
+    client_approval: PENDING_EVIDENCE
+  tmp_PTYPE_SLEET:
+    status: TEMPORARY_COPY
+    site: pivotal
+    source: pivotal
+    evidence:
+      bar_image: gfs__PTYPE_SLEET__pivotal.png
+      sidecar: gfs__PTYPE_SLEET__pivotal.yaml
+      captured_cycle: unknown
+      captured_hour: unknown
+    client_approval: PENDING_EVIDENCE
+  tmp_PWAT_IN:
+    status: TEMPORARY_COPY
+    site: tidbits
+    source: tidbits
+    evidence:
+      bar_image: gfs__PWAT_IN__tidbits.png
+      sidecar: gfs__PWAT_IN__tidbits.yaml
+      captured_cycle: unknown
+      captured_hour: unknown
+    client_approval: PENDING_EVIDENCE
+  tmp_REFC_DBZ:
+    source: tropicaltidbits
+    source_url: https://www.tropicaltidbits.com/analysis/models/
+    reference_file: data/reference/tidbits_hafs_refc_mslp_bar.png
+    status: TEMPORARY_COPY
+    palette_kind: source_a
+  tmp_QPF_IN:
+    source: matplotlib:YlGnBu
+    source_url: https://matplotlib.org/stable/users/explain/colors/colormaps.html
+    reference_file: null
+    status: PLACEHOLDER
+    palette_kind: placeholder
+  tmp_HEAT_INDEX_F:
+    source: matplotlib:YlOrRd
+    source_url: https://matplotlib.org/stable/users/explain/colors/colormaps.html
+    reference_file: null
+    status: PLACEHOLDER
+    palette_kind: placeholder
+  tmp_WIND_CHILL_F:
+    source: matplotlib:PuBu_r
+    source_url: https://matplotlib.org/stable/users/explain/colors/colormaps.html
+    reference_file: null
+    status: PLACEHOLDER
+    palette_kind: placeholder
+  tmp_LIGHTNING:
+    source: matplotlib:plasma
+    source_url: https://matplotlib.org/stable/users/explain/colors/colormaps.html
+    reference_file: null
+    status: PLACEHOLDER
+    palette_kind: placeholder
+  tmp_HAIL:
+    source: matplotlib:magma
+    source_url: https://matplotlib.org/stable/users/explain/colors/colormaps.html
+    reference_file: null
+    status: PLACEHOLDER
+    palette_kind: placeholder
+  tmp_WV_K:
+    source: matplotlib:cividis
+    source_url: https://matplotlib.org/stable/users/explain/colors/colormaps.html
+    reference_file: null
+    status: PLACEHOLDER
+    palette_kind: placeholder
+  tmp_HGT_500:
+    source: matplotlib:Spectral_r
+    source_url: https://matplotlib.org/stable/users/explain/colors/colormaps.html
+    reference_file: null
+    status: PLACEHOLDER
+    palette_kind: placeholder
+  tmp_DSWRF:
+    source: matplotlib:inferno
+    source_url: https://matplotlib.org/stable/users/explain/colors/colormaps.html
+    reference_file: null
+    status: PLACEHOLDER
+    palette_kind: placeholder
 model_layer_overrides:
   hafsa.rh_700_300_mean:
     source: tropicaltidbits

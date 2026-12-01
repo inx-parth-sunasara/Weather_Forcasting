@@ -412,21 +412,19 @@ pipeline_layers:
       gfs: PRMSL
       hrrr: MSLMA
     mslp_level: mean sea level
-    colortable: pwat_pivotal
+    colortable: tmp_PWAT_IN
     title: '{model_display} PRECIPITABLE WATER [in] & MSLP [mb]'
     cbar_ticks:
-    - 0.25
-    - 0.5
-    - 0.75
-    - 1.0
-    - 1.25
-    - 1.5
-    - 1.75
+    - 0.0
+    - 0.4
+    - 0.8
+    - 1.2
+    - 1.6
     - 2.0
-    - 2.25
-    - 2.5
-    - 2.75
-    - 3.0
+    - 2.4
+    - 2.8
+    - 3.2
+    - 3.6
     cbar_label: in
     under_white: false
     gif_target_width: 1200
@@ -652,18 +650,9 @@ pipeline_layers:
         - 120
   heat_index:
     kind: heat_index
-    colortable: temperature
+    colortable: tmp_HEAT_INDEX_F
     title: "{model_display} 2M HEAT INDEX [\xB0F]"
     cbar_ticks:
-    - -30
-    - -20
-    - -10
-    - 0
-    - 10
-    - 20
-    - 30
-    - 40
-    - 50
     - 60
     - 70
     - 80
@@ -678,6 +667,20 @@ pipeline_layers:
         start: 0
         end: 48
         step: 3
+  wind_chill:
+    kind: wind_chill
+    colortable: tmp_WIND_CHILL_F
+    title: "{model_display} 2M WIND CHILL [\xB0F]"
+    cbar_ticks:
+    - -60
+    - -40
+    - -20
+    - 0
+    - 20
+    - 40
+    - 50
+    cbar_label: "\xB0F"
+    under_white: false
   refc_mslp:
     kind: refc_mslp
     colortable: hafs_refc
@@ -1123,12 +1126,22 @@ pipeline_layers:
     kind: scalar
     var: HGT
     level: 500 mb
+    scale: 0.1
     units_conversion: gpm_to_dam (/ 10.0)
     palette_family: HGT_500
     colortable: tmp_HGT_500
+    title: '{model_display} 500mb HEIGHT [dam]'
+    cbar_label: dam
     forecast_hours_ref: models.yaml
-    cbar_ticks: from_sidecar
-    status: AWAITING_BAR
+    cbar_ticks:
+    - 480
+    - 500
+    - 520
+    - 540
+    - 560
+    - 580
+    - 600
+    status: PLACEHOLDER
   reflectivity_comp:
     kind: scalar
     var: REFC
@@ -1136,9 +1149,17 @@ pipeline_layers:
     units_conversion: identity (dBZ)
     palette_family: REFC_DBZ
     colortable: tmp_REFC_DBZ
+    title: '{model_display} COMPOSITE REFLECTIVITY [dBZ]'
+    cbar_label: dBZ
     forecast_hours_ref: models.yaml
-    cbar_ticks: from_sidecar
-    status: AWAITING_BAR
+    cbar_ticks:
+    - 10
+    - 20
+    - 30
+    - 40
+    - 50
+    - 60
+    status: TEMPORARY_COPY
   snow_depth:
     kind: scalar
     var: SNOD
@@ -1153,12 +1174,22 @@ pipeline_layers:
     kind: scalar
     var: HAIL
     level: surface
+    scale: 39.3701
+    allow_uniform: true
     units_conversion: m_to_in (* 39.3701)
     palette_family: HAIL
     colortable: tmp_HAIL
+    title: '{model_display} SURFACE HAIL [in]'
+    cbar_label: in
     forecast_hours_ref: models.yaml
-    cbar_ticks: from_sidecar
-    status: AWAITING_BAR
+    cbar_ticks:
+    - 0.05
+    - 0.5
+    - 1.0
+    - 2.0
+    - 3.0
+    - 4.0
+    status: PLACEHOLDER
   lightning:
     kind: scalar
     var: LTNG
@@ -1166,9 +1197,17 @@ pipeline_layers:
     units_conversion: identity (flashes/km2/5min)
     palette_family: LIGHTNING
     colortable: tmp_LIGHTNING
+    title: '{model_display} LIGHTNING [flashes/km2/5min]'
+    cbar_label: flashes/km2/5min
     forecast_hours_ref: models.yaml
-    cbar_ticks: from_sidecar
-    status: AWAITING_BAR
+    cbar_ticks:
+    - 0.01
+    - 1.0
+    - 2.0
+    - 3.0
+    - 4.0
+    - 5.0
+    status: PLACEHOLDER
   smoke_colmd:
     kind: scalar
     var: COLMD
@@ -1196,9 +1235,16 @@ pipeline_layers:
     units_conversion: identity (K)
     palette_family: WV_K
     colortable: tmp_WV_K
+    title: '{model_display} WATER VAPOR BRIGHTNESS TEMP [K]'
+    cbar_label: K
     forecast_hours_ref: models.yaml
-    cbar_ticks: from_sidecar
-    status: AWAITING_BAR
+    cbar_ticks:
+    - 190
+    - 210
+    - 230
+    - 250
+    - 270
+    status: PLACEHOLDER
   precip_type:
     kind: categorical_ptype
     vars:
@@ -1209,10 +1255,15 @@ pipeline_layers:
     level: surface
     combine_rule: 0=none, 1=rain, 2=snow, 3=frzr, 4=icep (priority FRZR>ICEP>SNOW>RAIN)
     palette_family: PTYPE
-    colortable: tmp_PTYPE
+    colortable: tmp_PTYPE_RAIN
     forecast_hours_ref: models.yaml
-    cbar_ticks: from_sidecar
-    status: AWAITING_BAR
+    cbar_ticks:
+    - 0.01
+    - 0.05
+    - 0.1
+    - 0.25
+    - 0.5
+    status: TEMPORARY_COPY
   dswrf_sfc:
     kind: scalar
     var: DSWRF
@@ -1220,9 +1271,18 @@ pipeline_layers:
     units_conversion: identity (W/m2)
     palette_family: DSWRF
     colortable: tmp_DSWRF
+    title: '{model_display} DOWNWARD SHORTWAVE FLUX [W/m2]'
+    cbar_label: W/m2
     forecast_hours_ref: models.yaml
-    cbar_ticks: from_sidecar
-    status: AWAITING_BAR
+    cbar_ticks:
+    - 0
+    - 200
+    - 400
+    - 600
+    - 800
+    - 1000
+    - 1100
+    status: PLACEHOLDER
   tropopause_pres:
     kind: scalar
     var: PRES

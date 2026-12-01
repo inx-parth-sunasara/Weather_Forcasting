@@ -121,3 +121,30 @@ def lcl_height_m(t_2m_c: np.ndarray, td_2m_c: np.ndarray) -> np.ndarray:
     t_arr = np.asarray(t_2m_c, dtype=np.float64)
     td_arr = np.minimum(np.asarray(td_2m_c, dtype=np.float64), t_arr)
     return np.clip(125.0 * (t_arr - td_arr), 0.0, None)
+
+
+def heat_index_f(t_f: np.ndarray, rh_pct: np.ndarray) -> np.ndarray:
+    """NWS Rothfusz Heat Index (degF) for T >= 80 degF; returns T otherwise."""
+    t = np.asarray(t_f, dtype=np.float64)
+    rh = np.clip(np.asarray(rh_pct, dtype=np.float64), 0.0, 100.0)
+    hi = (
+        -42.379
+        + 2.04901523 * t
+        + 10.14333127 * rh
+        - 0.22475541 * t * rh
+        - 6.83783e-3 * (t ** 2)
+        - 5.481717e-2 * (rh ** 2)
+        + 1.22874e-3 * (t ** 2) * rh
+        + 8.5282e-4 * t * (rh ** 2)
+        - 1.99e-6 * (t ** 2) * (rh ** 2)
+    )
+    return np.where(t >= 80.0, hi, t)
+
+
+def wind_chill_f(t_f: np.ndarray, wind_mph: np.ndarray) -> np.ndarray:
+    """NWS Wind Chill (degF) for T <= 50 degF and V > 3 mph; returns T otherwise."""
+    t = np.asarray(t_f, dtype=np.float64)
+    v = np.clip(np.asarray(wind_mph, dtype=np.float64), 0.0, None)
+    v_pow = np.power(np.maximum(v, 1e-6), 0.16)
+    wc = 35.74 + 0.6215 * t - 35.75 * v_pow + 0.4275 * t * v_pow
+    return np.where((t <= 50.0) & (v > 3.0), wc, t)
