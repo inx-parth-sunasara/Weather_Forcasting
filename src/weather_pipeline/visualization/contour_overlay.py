@@ -176,6 +176,9 @@ class ContourOverlay:
         smooth_sigma: float = 1.8,
         smooth_passes: int = 0,
         hl_min_separation_km: float = 800.0,
+        same_contour_max_km: float = 1000.0,
+        max_surface_height_m: Optional[float] = 1500.0,
+        hgt_values: Optional[np.ndarray] = None,
         clabel_edge_margin_px: int = 25,
         grid_proj: Optional[Dict[str, Any]] = None,
     ) -> Image.Image:
@@ -213,10 +216,10 @@ class ContourOverlay:
                 lat_2d = lats_c if lats_c.ndim == 2 else lats_c[:, None]
                 lon_2d = lons_c if lons_c.ndim == 2 else lons_c[None, :]
                 mask_box = (
-                    (lat_2d > bounds["lat_min"] + 3.0)
-                    & (lat_2d < bounds["lat_max"] - 3.0)
-                    & (lon_2d > bounds["lon_min"] + 4.0)
-                    & (lon_2d < bounds["lon_max"] - 4.0)
+                    (lat_2d > bounds["lat_min"] + 1.0)
+                    & (lat_2d < bounds["lat_max"] - 1.0)
+                    & (lon_2d > bounds["lon_min"] + 1.2)
+                    & (lon_2d < bounds["lon_max"] - 1.2)
                 )
                 pad_w = 22
                 is_limited_area = (lats_c.ndim == 2) or bool(grid_proj and grid_proj.get("gridType") != "regular_ll")
@@ -225,12 +228,16 @@ class ContourOverlay:
                     mask_edge[pad_w:-pad_w, pad_w:-pad_w] = True
                 else:
                     mask_edge[:] = True
+                mask_terrain = np.ones_like(mask_box, dtype=bool)
+                if hgt_values is not None and max_surface_height_m is not None:
+                    hgt_c = hgt_values[::c_step, ::c_step]
+                    mask_terrain = hgt_c <= float(max_surface_height_m)
                 padded_max = np.pad(hpa, pad_w, mode="edge")
                 padded_min = np.pad(hpa, pad_w, mode="edge")
                 win_max = np.lib.stride_tricks.sliding_window_view(padded_max, (2 * pad_w + 1, 2 * pad_w + 1)).max(axis=(-2, -1))
                 win_min = np.lib.stride_tricks.sliding_window_view(padded_min, (2 * pad_w + 1, 2 * pad_w + 1)).min(axis=(-2, -1))
-                local_max = (hpa == win_max) & mask_box & mask_edge & (hpa > 1018.0)
-                local_min = (hpa == win_min) & mask_box & mask_edge & (hpa < 1012.0)
+                local_max = (hpa == win_max) & mask_box & mask_edge & mask_terrain & (hpa > 1018.0)
+                local_min = (hpa == win_min) & mask_box & mask_edge & mask_terrain & (hpa < 1012.0)
 
                 def _same_closed_contour(iy1: int, ix1: int, iy2: int, ix2: int, is_high: bool) -> bool:
                     """True if (iy1,ix1) and (iy2,ix2) lie in the same connected 4-hPa contour interior."""
@@ -267,7 +274,7 @@ class ContourOverlay:
                         if not all(cls._haversine_km(la, lo, cla, clo) >= min_km for _, _, cla, clo in chosen):
                             continue
                         if any(
-                            cls._haversine_km(la, lo, cla, clo) <= 1000.0
+                            cls._haversine_km(la, lo, cla, clo) <= same_contour_max_km
                             and _same_closed_contour(iy, ix, ciy, cix, is_high=reverse)
                             for ciy, cix, cla, clo in chosen
                         ):

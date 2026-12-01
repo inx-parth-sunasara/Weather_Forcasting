@@ -103,3 +103,21 @@ def bulk_shear_kt(
     du = np.asarray(u_500_ms, dtype=np.float64) - np.asarray(u_10m_ms, dtype=np.float64)
     dv = np.asarray(v_500_ms, dtype=np.float64) - np.asarray(v_10m_ms, dtype=np.float64)
     return np.hypot(du, dv) * MS_TO_KT
+
+
+def lapse_rate_700_500_c_per_km(
+    t_700: np.ndarray,
+    t_500: np.ndarray,
+    hgt_500_m: np.ndarray,
+    hgt_700_m: np.ndarray,
+) -> np.ndarray:
+    """Compute 700-500 hPa environmental lapse rate in degC/km."""
+    dz_km = np.clip((np.asarray(hgt_500_m, dtype=np.float64) - np.asarray(hgt_700_m, dtype=np.float64)) / 1000.0, 1e-3, None)
+    return (np.asarray(t_700, dtype=np.float64) - np.asarray(t_500, dtype=np.float64)) / dz_km
+
+
+def lcl_height_m(t_2m_c: np.ndarray, td_2m_c: np.ndarray) -> np.ndarray:
+    """Approximate lifting condensation level height (m) as 125 * (T2m - Td2m), clipped >= 0."""
+    t_arr = np.asarray(t_2m_c, dtype=np.float64)
+    td_arr = np.minimum(np.asarray(td_2m_c, dtype=np.float64), t_arr)
+    return np.clip(125.0 * (t_arr - td_arr), 0.0, None)

@@ -534,7 +534,7 @@ class FastTemperatureRenderer:
         if np.any(nan_mask):
             raster_rgb[nan_mask] = 255
         if oob_mask is not None:
-            raster_rgb[oob_mask] = 255
+            raster_rgb[oob_mask] = (217, 217, 217)  # oob_colour #d9d9d9
 
         # 3. Composite onto white canvas + optional vector/contour overlay + static map overlay
         canvas = Image.new("RGBA", overlay_im.size, (255, 255, 255, 255))

@@ -307,6 +307,36 @@ palettes:
       captured_hour: f006
     client_approval: PENDING_EVIDENCE
     site: tidbits
+  tmp_CIN:
+    status: TEMPORARY_COPY
+    site: pivotal
+    source: pivotal
+    evidence:
+      bar_image: gfs__CIN__pivotal.png
+      sidecar: gfs__CIN__pivotal.yaml
+      captured_cycle: 20261201_00z
+      captured_hour: f000
+    client_approval: PENDING_EVIDENCE
+  tmp_LAPSE_RATE:
+    status: TEMPORARY_COPY
+    site: pivotal
+    source: pivotal
+    evidence:
+      bar_image: gfs__LAPSE_RATE__pivotal.png
+      sidecar: gfs__LAPSE_RATE__pivotal.yaml
+      captured_cycle: 20261201_00z
+      captured_hour: f000
+    client_approval: PENDING_EVIDENCE
+  tmp_LCL_M:
+    status: TEMPORARY_COPY
+    site: pivotal
+    source: pivotal
+    evidence:
+      bar_image: gfs__LCL_M__pivotal.png
+      sidecar: gfs__LCL_M__pivotal.yaml
+      captured_cycle: 20261201_00z
+      captured_hour: f006
+    client_approval: PENDING_EVIDENCE
 model_layer_overrides:
   hafsa.rh_700_300_mean:
     source: tropicaltidbits

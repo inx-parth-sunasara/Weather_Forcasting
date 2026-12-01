@@ -28,7 +28,11 @@ mslp_contour:
     hrrr: 2
     gfs: 1
   hl_min_separation_km: 800.0
+  hl_same_contour_max_km: 1000.0
+  hl_max_surface_height_m: 1500.0
   clabel_edge_margin_px: 25
+
+oob_colour: "#d9d9d9"
 
 storage:
   backend: "local" # options: "local", "s3"

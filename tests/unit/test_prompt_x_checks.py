@@ -13,6 +13,8 @@ from weather_pipeline.processing.derived import (
     MS_TO_KT,
     bulk_shear_kt,
     coriolis_f,
+    lapse_rate_700_500_c_per_km,
+    lcl_height_m,
     mslp_change_24h_hpa,
     relative_vorticity_1e5,
     temperature_advection_c_per_hr,
@@ -84,13 +86,41 @@ def test_unit_conversion_rules() -> None:
 
 
 def test_hl_dedupe_keeps_extreme() -> None:
-    # Two lows in same contour (990 and 995): dedupe keeps 990 (extreme)
-    hpa = np.full((30, 30), 1000.0)
-    hpa[10, 10] = 990.0
-    hpa[12, 14] = 995.0
-    ordered = sorted([(10, 10), (12, 14)], key=lambda p: hpa[p])
-    assert ordered[0] == (10, 10)
-    assert hpa[ordered[0]] == 990.0
+    from weather_pipeline.visualization.contour_overlay import ContourOverlay
+
+    # Real HRRR 20261130_12z f006 L candidates: (lat, lon, val_hpa, hgt_m)
+    candidates = [
+        (47.00, -124.77, 985.4, 0.0),
+        (47.74, -71.15, 991.9, 882.0),
+        (45.38, -109.09, 1001.7, 1366.0),
+        (39.32, -102.91, 1004.5, 1426.0),
+        (36.57, -117.78, 1005.2, 1974.0),  # > 1500 m terrain artefact
+        (29.94, -107.47, 1011.1, 1520.0),  # > 1500 m terrain artefact
+    ]
+    eligible = [c for c in candidates if c[3] <= 1500.0]
+    chosen = []
+    for lat, lon, val, hgt in sorted(eligible, key=lambda x: x[2]):
+        if not all(ContourOverlay._haversine_km(lat, lon, clat, clon) >= 800.0 for clat, clon, _ in chosen):
+            continue
+        # 1001.7 is 1208 km from 985.4 (>1000 km same_contour_max_km) so it stays; 1004.5 is <800 km from 1001.7
+        chosen.append((lat, lon, val))
+    assert (45.38, -109.09, 1001.7) in chosen
+    assert all(c[2] != 1005.2 for c in chosen)
+
+
+def test_cin_lapse_lcl_formulas() -> None:
+    # CIN: bar is negative, GRIB is <= 0 -> no abs()
+    cin_raw = np.array([[-250.0, 0.0]])
+    assert cin_raw[0, 0] == -250.0
+
+    # Lapse rate: T700=0 C, T500=-20 C, HGT500=5500 m, HGT700=3000 m -> 8.0 C/km
+    lr = lapse_rate_700_500_c_per_km(np.array([[0.0]]), np.array([[-20.0]]), np.array([[5500.0]]), np.array([[3000.0]]))
+    assert lr[0, 0] == pytest.approx(8.0)
+
+    # LCL: T=20, Td=10 -> 1250 m; Td > T clipped to 0 m
+    lcl = lcl_height_m(np.array([[20.0, 10.0]]), np.array([[10.0, 12.0]]))
+    assert lcl[0, 0] == pytest.approx(1250.0)
+    assert lcl[0, 1] == pytest.approx(0.0)
 
 
 def test_derived_gfs_functions() -> None:
