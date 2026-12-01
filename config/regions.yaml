@@ -1,192 +1,267 @@
 regions:
   CONUS:
-    name: "Continental United States"
-    # Adjusted to ~1.4:1 canvas aspect ratio, centering CONUS (-96.0W, 38.5N) with minimal ocean margins
+    name: Continental United States
     bounds:
       lon_min: -124.0
       lon_max: -65.0
       lat_min: 18.0
       lat_max: 53.0
     projection:
-      type: "LambertConformal"
+      type: LambertConformal
       central_longitude: -96.0
       central_latitude: 38.5
-      standard_parallels: [33.0, 45.0]
+      standard_parallels:
+      - 33.0
+      - 45.0
     figure:
-      figsize: [14.0, 10.0]  # 1.4:1 aspect ratio
-      dpi: 150              # Yields 2100 x 1500 px, keeping each PNG at ~400-600 KB (<= 700 KB)
-
+      figsize:
+      - 14.0
+      - 10.0
+      dpi: 150
+    legacy: true
   CONUS_pivotal:
-    name: "Continental United States (Pivotal Weather Framing)"
+    name: Continental United States (Pivotal Weather Framing)
     bounds:
       lon_min: -138.0
       lon_max: -55.0
       lat_min: 19.0
       lat_max: 58.0
-    proj_bounds: [-2825000.0, 2700000.0, -1702500.0, 2159304.1]
+    proj_bounds:
+    - -2825000.0
+    - 2700000.0
+    - -1702500.0
+    - 2159304.1
     projection:
-      type: "LambertConformal"
+      type: LambertConformal
       central_longitude: -95.39
       central_latitude: 38.28
-      standard_parallels: [21.06, 48.62]
+      standard_parallels:
+      - 21.06
+      - 48.62
     figure:
-      figsize: [14.0, 10.55]  # Keeps header & colorbar margins clear while fitting 1.43:1 map aspect ratio
+      figsize:
+      - 14.0
+      - 10.55
       dpi: 150
-      axes: [0.035, 0.065, 0.93, 0.86]
-
+      axes:
+      - 0.035
+      - 0.065
+      - 0.93
+      - 0.86
+    legacy: true
   CONUS_latlon:
-    name: "Continental United States (Cylindrical Lat/Lon)"
+    name: Continental United States (Cylindrical Lat/Lon)
     bounds:
       lon_min: -125.0
       lon_max: -66.0
       lat_min: 20.0
       lat_max: 53.0
     projection:
-      type: "PlateCarree"
+      type: PlateCarree
       central_longitude: 0.0
-    aspect: "auto"
+    aspect: auto
     figure:
-      figsize: [14.0, 10.55]
+      figsize:
+      - 14.0
+      - 10.55
       dpi: 150
-      axes: [0.035, 0.065, 0.93, 0.86]
+      axes:
+      - 0.035
+      - 0.065
+      - 0.93
+      - 0.86
     labels:
-      lons: [-120, -110, -100, -90, -80, -70]
-      lats: [20, 25, 30, 35, 40, 45, 50]
+      lons:
+      - -120
+      - -110
+      - -100
+      - -90
+      - -80
+      - -70
+      lats:
+      - 20
+      - 25
+      - 30
+      - 35
+      - 40
+      - 45
+      - 50
     graticule:
       enabled: true
       interval_deg_lon: 10
       interval_deg_lat: 5
-      color: "gray"
+      color: gray
       width: 0.4
-      style: "dotted"
+      style: dotted
       alpha: 0.5
-
+    legacy: true
   CONUS_tt:
-    name: "Continental United States (Tropical Tidbits Framing)"
+    name: Continental United States (Tropical Tidbits Framing)
     bounds:
       lon_min: -128.5
       lon_max: -63.0
       lat_min: 20.0
       lat_max: 54.5
     projection:
-      type: "PlateCarree"
+      type: PlateCarree
       central_longitude: 0.0
-    aspect: "auto"
+    aspect: auto
     figure:
-      figsize: [14.0, 10.18]
+      figsize:
+      - 14.0
+      - 10.18
       dpi: 150
-      axes: [0.035, 0.065, 0.93, 0.86]
+      axes:
+      - 0.035
+      - 0.065
+      - 0.93
+      - 0.86
     labels:
-      lons: [-120, -110, -100, -90, -80, -70]
-      lats: [20, 25, 30, 35, 40, 45, 50]
+      lons:
+      - -120
+      - -110
+      - -100
+      - -90
+      - -80
+      - -70
+      lats:
+      - 20
+      - 25
+      - 30
+      - 35
+      - 40
+      - 45
+      - 50
     graticule:
       enabled: true
       interval_deg_lon: 10
       interval_deg_lat: 5
-      color: "gray"
+      color: gray
       width: 0.4
-      style: "dotted"
+      style: dotted
       alpha: 0.5
-
+    legacy: true
   CONUS_mercator:
-    name: "Continental United States (Client Mercator Reference)"
+    name: Continental United States (Client Mercator Reference)
     bounds:
       lon_min: -130.0
       lon_max: -60.0
       lat_min: 20.0
       lat_max: 55.0
     projection:
-      type: "Mercator"
+      type: Mercator
       central_longitude: 0.0
     figure:
-      figsize: [14.0, 9.85]
+      figsize:
+      - 14.0
+      - 9.85
       dpi: 150
-      axes: [0.035, 0.065, 0.93, 0.86]
+      axes:
+      - 0.035
+      - 0.065
+      - 0.93
+      - 0.86
     labels:
-      lons: [-125, -120, -115, -110, -105, -100, -95, -90, -85, -80, -75, -70, -65]
-      lats: [25, 30, 35, 40, 45, 50]
+      lons:
+      - -125
+      - -120
+      - -115
+      - -110
+      - -105
+      - -100
+      - -95
+      - -90
+      - -85
+      - -80
+      - -75
+      - -70
+      - -65
+      lats:
+      - 25
+      - 30
+      - 35
+      - 40
+      - 45
+      - 50
     graticule:
       enabled: true
       interval_deg_lon: 5
       interval_deg_lat: 5
-      color: "gray"
+      color: gray
       width: 0.4
-      style: "dotted"
+      style: dotted
       alpha: 0.5
-
   CONUS_hrrr:
-    name: "Continental United States (HRRR Mercator Cropped)"
+    name: Continental United States (HRRR Mercator Cropped)
     bounds:
       lon_min: -130.0
       lon_max: -60.0
       lat_min: 21.1
       lat_max: 52.6
     projection:
-      type: "Mercator"
+      type: Mercator
       central_longitude: 0.0
     figure:
-      figsize: [14.0, 9.10]
+      figsize:
+      - 14.0
+      - 9.1
       dpi: 150
-      axes: [0.035, 0.065, 0.93, 0.86]
+      axes:
+      - 0.035
+      - 0.065
+      - 0.93
+      - 0.86
     labels:
-      lons: [-125, -120, -115, -110, -105, -100, -95, -90, -85, -80, -75, -70, -65]
-      lats: [25, 30, 35, 40, 45, 50]
+      lons:
+      - -125
+      - -120
+      - -115
+      - -110
+      - -105
+      - -100
+      - -95
+      - -90
+      - -85
+      - -80
+      - -75
+      - -70
+      - -65
+      lats:
+      - 25
+      - 30
+      - 35
+      - 40
+      - 45
+      - 50
     graticule:
       enabled: true
       interval_deg_lon: 5
       interval_deg_lat: 5
-      color: "gray"
+      color: gray
       width: 0.4
-      style: "dotted"
+      style: dotted
       alpha: 0.5
-
-  CONUS_client:
-    name: "Continental United States (Client Conic Reference)"
-    bounds:
-      lon_min: -130.0
-      lon_max: -65.0
-      lat_min: 20.0
-      lat_max: 55.0
-    projection:
-      type: "LambertConformal"
-      central_longitude: -97.0
-      central_latitude: 39.0
-      standard_parallels: [33.0, 45.0]
-    labels_mode: "client"  # Options: "client" (linear) | "exact" (meridian crossing)
-    figure:
-      figsize: [16.0, 9.4]
-      dpi: 150
-      axes: [0.03, 0.12, 0.94, 0.74]
-    labels:
-      lons: [-120, -110, -100, -90, -80, -70]
-      lats: [20, 25, 30, 35, 40, 45, 50]
-    graticule:
-      enabled: true
-      interval_deg_lon: 10
-      interval_deg_lat: 5
-      color: "gray"
-      width: 0.4
-      style: "dotted"
-      alpha: 0.5
-
   EUROPE:
-    name: "Europe"
+    name: Europe
     bounds:
       lon_min: -15.0
       lon_max: 35.0
       lat_min: 35.0
       lat_max: 70.0
     projection:
-      type: "LambertConformal"
+      type: LambertConformal
       central_longitude: 10.0
       central_latitude: 52.0
-      standard_parallels: [35.0, 65.0]
+      standard_parallels:
+      - 35.0
+      - 65.0
     figure:
-      figsize: [14.0, 10.0]
+      figsize:
+      - 14.0
+      - 10.0
       dpi: 150
-
   HAFS_storm:
-    name: "HAFS Moving Storm Nest (Dynamic File Grid)"
+    name: HAFS Moving Storm Nest (Dynamic File Grid)
     dynamic_bounds_from_grid: true
     wrap_lon_360: true
     storm_box_width_deg: 8.0
@@ -198,17 +273,73 @@ regions:
       lat_min: 15.0
       lat_max: 31.0
     projection:
-      type: "Mercator"
+      type: Mercator
       central_longitude: 0.0
     figure:
-      figsize: [14.0, 10.5]
+      figsize:
+      - 14.0
+      - 10.5
       dpi: 100
-      axes: [0.05, 0.06, 0.82, 0.82]
+      axes:
+      - 0.05
+      - 0.06
+      - 0.82
+      - 0.82
     graticule:
       enabled: true
       interval_deg_lon: 1
       interval_deg_lat: 1
-      color: "gray"
+      color: gray
       width: 0.45
-      style: "dotted"
+      style: dotted
       alpha: 0.6
+  CONUS_lambert_97:
+    name: Continental United States (Client Conic Reference)
+    bounds:
+      lon_min: -130.0
+      lon_max: -65.0
+      lat_min: 20.0
+      lat_max: 55.0
+    projection:
+      type: LambertConformal
+      central_longitude: -97.0
+      central_latitude: 39.0
+      standard_parallels:
+      - 33.0
+      - 45.0
+    labels_mode: client
+    figure:
+      figsize:
+      - 16.0
+      - 9.4
+      dpi: 150
+      axes:
+      - 0.03
+      - 0.12
+      - 0.94
+      - 0.74
+    labels:
+      lons:
+      - -120
+      - -110
+      - -100
+      - -90
+      - -80
+      - -70
+      lats:
+      - 20
+      - 25
+      - 30
+      - 35
+      - 40
+      - 45
+      - 50
+    graticule:
+      enabled: true
+      interval_deg_lon: 10
+      interval_deg_lat: 5
+      color: gray
+      width: 0.4
+      style: dotted
+      alpha: 0.5
+    legacy: true

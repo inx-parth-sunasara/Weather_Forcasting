@@ -2220,7 +2220,7 @@ colortables:
       - '#b22947'
     - - 150
       - '#991841'
-  wm_THICK_1000_500:
+  tmp_THICK_1000_500:
     name: GFS 1000-500 hPa Thickness (dm)
     unit: dm
     stops:
@@ -2305,7 +2305,9 @@ colortables:
     - - 577.5
       - '#da525d'
     vmax: 580
-  wm_TROPO_PRES:
+    under: first_colour
+    over: last_colour
+  tmp_TROPO_PRES:
     name: GFS Dynamic Tropopause Pressure (hPa)
     unit: hPa
     stops:
@@ -2422,7 +2424,9 @@ colortables:
     - - 787.5
       - '#e8e8e8'
     vmax: 800
-  wm_TROPO_THETA:
+    under: first_colour
+    over: last_colour
+  tmp_TROPO_THETA:
     name: GFS Dynamic Tropopause Potential Temperature (K)
     unit: K
     stops:
@@ -2527,7 +2531,9 @@ colortables:
     - - 378
       - '#340007'
     vmax: 380
-  wm_VORT_REL:
+    under: first_colour
+    over: last_colour
+  tmp_VORT_REL:
     name: GFS 850 hPa Cyclonic Relative Vorticity (x10^5 s^-1)
     unit: x10^5 s^-1
     stops:
@@ -2574,7 +2580,9 @@ colortables:
     - - 45
       - '#b50018'
     vmax: 50
-  wm_CAPE_JKG:
+    under: first_colour
+    over: last_colour
+  tmp_CAPE_JKG:
     name: GFS CAPE surface-based (J/kg)
     unit: J/kg
     stops:
@@ -2627,7 +2635,9 @@ colortables:
     - - 5000
       - '#fc00f9'
     vmax: 5500
-  wm_IVT:
+    under: transparent
+    over: last_colour
+  tmp_IVT:
     name: GFS IVT (kg/m/s)
     unit: kg/m/s
     stops:
@@ -2688,7 +2698,9 @@ colortables:
     - - 2187.5
       - '#cf4acd'
     vmax: 2500
-  wm_GUST_KT:
+    under: first_colour
+    over: last_colour
+  tmp_GUST_KT:
     name: GFS 10m Wind Gusts (knots)
     unit: knots
     stops:
@@ -2757,7 +2769,9 @@ colortables:
     - - 123.75
       - '#da525d'
     vmax: 135
-  wm_SHEAR_KT:
+    under: first_colour
+    over: last_colour
+  tmp_SHEAR_KT:
     name: GFS 200-850 hPa Deep Layer Wind Shear (knots)
     unit: knots
     stops:
@@ -2826,7 +2840,9 @@ colortables:
     - - 123.75
       - '#da525d'
     vmax: 135
-  wm_T_UPPER_C:
+    under: first_colour
+    over: last_colour
+  tmp_T_UPPER_C:
     name: GFS 850 hPa Temperature (C)
     unit: C
     stops:
@@ -2943,7 +2959,9 @@ colortables:
     - - 30.9286
       - '#4f6d84'
     vmax: 32
-  wm_SNOWFALL_IN:
+    under: first_colour
+    over: last_colour
+  tmp_SNOWFALL_IN:
     name: GFS Total Snowfall (inch)
     unit: inch
     stops:
@@ -3044,7 +3062,9 @@ colortables:
     - - 68.3333
       - '#b287e6'
     vmax: 72
-  wm_MSLP_CHG_24H:
+    under: first_colour
+    over: last_colour
+  tmp_MSLP_CHG_24H:
     name: GFS 24h MSLP Change (hPa)
     unit: hPa
     stops:
@@ -3161,7 +3181,9 @@ colortables:
     - - 38
       - '#dcb4ad'
     vmax: 40
-  wm_IR_K:
+    under: first_colour
+    over: last_colour
+  tmp_IR_K:
     name: GFS Simulated IR Satellite (C)
     unit: C
     stops:
@@ -3326,7 +3348,9 @@ colortables:
     - - 9.5
       - '#1c1c1c'
     vmax: 12
-  wm_LI:
+    under: first_colour
+    over: last_colour
+  tmp_LI:
     name: GFS Surface-Based Lifted Index (C)
     unit: C
     stops:
@@ -3451,7 +3475,9 @@ colortables:
     - - -2.2
       - '#fefefe'
     vmax: -2
-  wm_HELICITY:
+    under: transparent
+    over: last_colour
+  tmp_HELICITY:
     name: GFS Storm Relative Helicity 0-3 km (m2 s-2)
     unit: m2 s-2
     stops:
@@ -3576,7 +3602,9 @@ colortables:
     - - 800
       - '#fefefe'
     vmax: 850
-  wm_TEMP_ADV:
+    under: transparent
+    over: last_colour
+  tmp_TEMP_ADV:
     name: GFS 850 mb Hor. T Advection (C h-1)
     unit: C h-1
     stops:
@@ -3681,7 +3709,9 @@ colortables:
     - - 9.6
       - '#fefefe'
     vmax: 10
-  wm_WIND_10M_KT:
+    under: first_colour
+    over: last_colour
+  tmp_WIND_10M_KT:
     name: HRRR 10m AGL Wind (kt)
     unit: kt
     stops:
@@ -3786,7 +3816,9 @@ colortables:
     - - 59
       - '#fefefe'
     vmax: 60
-  wm_SCP:
+    under: first_colour
+    over: last_colour
+  tmp_SCP:
     name: HRRR Supercell Composite (Surface-Based)
     unit: index
     stops:
@@ -3883,7 +3915,9 @@ colortables:
     - - 44
       - '#fefefe'
     vmax: 46
-  wm_SNOW_DEPTH_IN:
+    under: transparent
+    over: last_colour
+  tmp_SNOW_DEPTH_IN:
     name: HRRR Snow Depth (in)
     unit: in
     stops:
@@ -3964,7 +3998,9 @@ colortables:
     - - 56
       - '#faf8ea'
     vmax: 60
-  wm_SMOKE:
+    under: transparent
+    over: last_colour
+  tmp_SMOKE:
     name: HRRR Vertically Integrated Smoke (mg m-2)
     unit: mg m-2
     stops:
@@ -4089,7 +4125,9 @@ colortables:
     - - 375
       - '#fefefe'
     vmax: 400
-  wm_WIND_UPPER_KT:
+    under: transparent
+    over: last_colour
+  tmp_WIND_UPPER_KT:
     name: GFS 250mb Wind Speed (kt)
     unit: kt
     stops:
@@ -4174,7 +4212,9 @@ colortables:
     - - 240
       - '#b4b4b4'
     vmax: 250
-  wm_PV_330K:
+    under: first_colour
+    over: last_colour
+  tmp_PV_330K:
     name: GFS 330K Cyclonic PV (PVU)
     unit: PVU
     stops:
@@ -4235,3 +4275,5 @@ colortables:
     - - 8
       - '#d62832'
     vmax: 8.4
+    under: first_colour
+    over: last_colour

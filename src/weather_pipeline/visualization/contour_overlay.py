@@ -266,7 +266,11 @@ class ContourOverlay:
                         lo = float(lons_c[iy, ix]) if lons_c.ndim == 2 else float(lons_c[ix])
                         if not all(cls._haversine_km(la, lo, cla, clo) >= min_km for _, _, cla, clo in chosen):
                             continue
-                        if any(_same_closed_contour(iy, ix, ciy, cix, is_high=reverse) for ciy, cix, _, _ in chosen):
+                        if any(
+                            cls._haversine_km(la, lo, cla, clo) <= 1000.0
+                            and _same_closed_contour(iy, ix, ciy, cix, is_high=reverse)
+                            for ciy, cix, cla, clo in chosen
+                        ):
                             continue
                         chosen.append((iy, ix, la, lo))
                         if len(chosen) >= limit:

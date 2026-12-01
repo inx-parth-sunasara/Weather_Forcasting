@@ -229,10 +229,14 @@ def ingest_bar(
     mean_d, max_d = synthetic_ramp_test(stops, vmax)
     print(f"Synthetic-ramp test: n={len(stops)} mean_rgb_dist={mean_d:.2f} max_rgb_dist={max_d:.2f}")
 
-    # Determine family & entry name
+    # Determine family, site & entry name
     parts = image_path.stem.split("__")
     family = parts[1] if len(parts) >= 2 else image_path.stem
-    ct_name = target_name or f"wm_{family}"
+    site = parts[2] if len(parts) >= 3 else "weathermodels"
+    ct_name = target_name or f"tmp_{family}"
+
+    under_rule = sidecar.get("under", "first_colour")
+    over_rule = sidecar.get("over", "last_colour")
 
     if write_configs:
         ct_doc = yaml.safe_load(COLORTABLES_PATH.read_text())
@@ -240,8 +244,10 @@ def ingest_bar(
         if ct_name in cts and cts[ct_name] and not allow_overwrite:
             raise ValueError(f"Refusing to overwrite existing non-empty colortable '{ct_name}'.")
         cts[ct_name] = {
-            "name": sidecar.get("name", f"Weathermodels {family}"),
+            "name": sidecar.get("name", f"Temporary {family}"),
             "unit": str(sidecar["units"]),
+            "under": under_rule,
+            "over": over_rule,
             "stops": stops,
             "vmax": vmax,
         }
@@ -254,7 +260,8 @@ def ingest_bar(
         )
         pals[ct_name] = {
             "status": "TEMPORARY_COPY",
-            "source": "weathermodels.com",
+            "site": site,
+            "source": site,
             "evidence": {
                 "bar_image": image_path.name,
                 "sidecar": sidecar_path.name,

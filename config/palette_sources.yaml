@@ -97,7 +97,7 @@ palettes:
     status: PENDING_REFERENCE
     note: Sampled from Tidbits HAFS-A INVEST-97S 12z Nov 27 f006/f066 bar; block mean
       RGB dist=5.31
-  wm_THICK_1000_500:
+  tmp_THICK_1000_500:
     status: TEMPORARY_COPY
     source: weathermodels.com
     evidence:
@@ -106,7 +106,8 @@ palettes:
       captured_cycle: 20261201_00z
       captured_hour: f000
     client_approval: PENDING_EVIDENCE
-  wm_TROPO_PRES:
+    site: weathermodels
+  tmp_TROPO_PRES:
     status: TEMPORARY_COPY
     source: weathermodels.com
     evidence:
@@ -115,7 +116,8 @@ palettes:
       captured_cycle: 20261201_00z
       captured_hour: f000
     client_approval: PENDING_EVIDENCE
-  wm_TROPO_THETA:
+    site: weathermodels
+  tmp_TROPO_THETA:
     status: TEMPORARY_COPY
     source: weathermodels.com
     evidence:
@@ -124,7 +126,8 @@ palettes:
       captured_cycle: 20261201_00z
       captured_hour: f000
     client_approval: PENDING_EVIDENCE
-  wm_VORT_REL:
+    site: weathermodels
+  tmp_VORT_REL:
     status: TEMPORARY_COPY
     source: weathermodels.com
     evidence:
@@ -133,7 +136,8 @@ palettes:
       captured_cycle: 20261201_00z
       captured_hour: f000
     client_approval: PENDING_EVIDENCE
-  wm_CAPE_JKG:
+    site: weathermodels
+  tmp_CAPE_JKG:
     status: TEMPORARY_COPY
     source: weathermodels.com
     evidence:
@@ -142,7 +146,8 @@ palettes:
       captured_cycle: 20261201_00z
       captured_hour: f003
     client_approval: PENDING_EVIDENCE
-  wm_IVT:
+    site: weathermodels
+  tmp_IVT:
     status: TEMPORARY_COPY
     source: weathermodels.com
     evidence:
@@ -151,7 +156,8 @@ palettes:
       captured_cycle: 20261201_00z
       captured_hour: f003
     client_approval: PENDING_EVIDENCE
-  wm_GUST_KT:
+    site: weathermodels
+  tmp_GUST_KT:
     status: TEMPORARY_COPY
     source: weathermodels.com
     evidence:
@@ -160,7 +166,8 @@ palettes:
       captured_cycle: 20261201_00z
       captured_hour: f000
     client_approval: PENDING_EVIDENCE
-  wm_SHEAR_KT:
+    site: weathermodels
+  tmp_SHEAR_KT:
     status: TEMPORARY_COPY
     source: weathermodels.com
     evidence:
@@ -169,7 +176,8 @@ palettes:
       captured_cycle: 20261201_00z
       captured_hour: f006
     client_approval: PENDING_EVIDENCE
-  wm_T_UPPER_C:
+    site: weathermodels
+  tmp_T_UPPER_C:
     status: TEMPORARY_COPY
     source: weathermodels.com
     evidence:
@@ -178,7 +186,8 @@ palettes:
       captured_cycle: 20261201_00z
       captured_hour: f000
     client_approval: PENDING_EVIDENCE
-  wm_SNOWFALL_IN:
+    site: weathermodels
+  tmp_SNOWFALL_IN:
     status: TEMPORARY_COPY
     source: weathermodels.com
     evidence:
@@ -187,7 +196,8 @@ palettes:
       captured_cycle: 20261201_00z
       captured_hour: f000
     client_approval: PENDING_EVIDENCE
-  wm_MSLP_CHG_24H:
+    site: weathermodels
+  tmp_MSLP_CHG_24H:
     status: TEMPORARY_COPY
     source: weathermodels.com
     evidence:
@@ -196,7 +206,8 @@ palettes:
       captured_cycle: 20261201_00z
       captured_hour: f024
     client_approval: PENDING_EVIDENCE
-  wm_IR_K:
+    site: weathermodels
+  tmp_IR_K:
     status: TEMPORARY_COPY
     source: weathermodels.com
     evidence:
@@ -205,7 +216,8 @@ palettes:
       captured_cycle: 20261201_00z
       captured_hour: f303
     client_approval: PENDING_EVIDENCE
-  wm_LI:
+    site: weathermodels
+  tmp_LI:
     status: TEMPORARY_COPY
     source: weathermodels.com
     evidence:
@@ -214,7 +226,8 @@ palettes:
       captured_cycle: 20261201_00z
       captured_hour: f000
     client_approval: PENDING_EVIDENCE
-  wm_HELICITY:
+    site: pivotal
+  tmp_HELICITY:
     status: TEMPORARY_COPY
     source: weathermodels.com
     evidence:
@@ -223,7 +236,8 @@ palettes:
       captured_cycle: 20261201_00z
       captured_hour: f000
     client_approval: PENDING_EVIDENCE
-  wm_TEMP_ADV:
+    site: pivotal
+  tmp_TEMP_ADV:
     status: TEMPORARY_COPY
     source: weathermodels.com
     evidence:
@@ -232,7 +246,8 @@ palettes:
       captured_cycle: 20261201_00z
       captured_hour: f006
     client_approval: PENDING_EVIDENCE
-  wm_WIND_10M_KT:
+    site: pivotal
+  tmp_WIND_10M_KT:
     status: TEMPORARY_COPY
     source: weathermodels.com
     evidence:
@@ -241,7 +256,8 @@ palettes:
       captured_cycle: 20261201_00z
       captured_hour: f006
     client_approval: PENDING_EVIDENCE
-  wm_SCP:
+    site: pivotal
+  tmp_SCP:
     status: TEMPORARY_COPY
     source: weathermodels.com
     evidence:
@@ -250,7 +266,8 @@ palettes:
       captured_cycle: 20261201_00z
       captured_hour: f006
     client_approval: PENDING_EVIDENCE
-  wm_SNOW_DEPTH_IN:
+    site: pivotal
+  tmp_SNOW_DEPTH_IN:
     status: TEMPORARY_COPY
     source: weathermodels.com
     evidence:
@@ -259,7 +276,8 @@ palettes:
       captured_cycle: 20261201_00z
       captured_hour: f006
     client_approval: PENDING_EVIDENCE
-  wm_SMOKE:
+    site: pivotal
+  tmp_SMOKE:
     status: TEMPORARY_COPY
     source: weathermodels.com
     evidence:
@@ -268,7 +286,8 @@ palettes:
       captured_cycle: 20261201_00z
       captured_hour: f006
     client_approval: PENDING_EVIDENCE
-  wm_WIND_UPPER_KT:
+    site: pivotal
+  tmp_WIND_UPPER_KT:
     status: TEMPORARY_COPY
     source: weathermodels.com
     evidence:
@@ -277,7 +296,8 @@ palettes:
       captured_cycle: 20261201_00z
       captured_hour: f006
     client_approval: PENDING_EVIDENCE
-  wm_PV_330K:
+    site: tidbits
+  tmp_PV_330K:
     status: TEMPORARY_COPY
     source: weathermodels.com
     evidence:
@@ -286,6 +306,7 @@ palettes:
       captured_cycle: 20261201_00z
       captured_hour: f006
     client_approval: PENDING_EVIDENCE
+    site: tidbits
 model_layer_overrides:
   hafsa.rh_700_300_mean:
     source: tropicaltidbits

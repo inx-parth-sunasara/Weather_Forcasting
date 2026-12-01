@@ -1,0 +1,105 @@
+"""Pure meteorological derived-field calculations for GFS/HRRR layers."""
+
+from __future__ import annotations
+
+import numpy as np
+
+EARTH_RADIUS_M = 6_371_000.0
+OMEGA_RAD_S = 7.2921e-5
+KAPPA = 0.2857
+MS_TO_KT = 1.94384
+
+
+def thickness_1000_500_dam(hgt_500_gpm: np.ndarray, hgt_1000_gpm: np.ndarray) -> np.ndarray:
+    """Compute 1000-500 hPa thickness in decameters (dam)."""
+    return (np.asarray(hgt_500_gpm, dtype=np.float64) - np.asarray(hgt_1000_gpm, dtype=np.float64)) / 10.0
+
+
+def tropopause_theta_k(temp_tropo_k: np.ndarray, pres_tropo_pa: np.ndarray) -> np.ndarray:
+    """Compute tropopause potential temperature (K) from T (K) and P (Pa)."""
+    p_hpa = np.clip(np.asarray(pres_tropo_pa, dtype=np.float64) / 100.0, 1.0, None)
+    return np.asarray(temp_tropo_k, dtype=np.float64) * (1000.0 / p_hpa) ** KAPPA
+
+
+def coriolis_f(lats_deg: np.ndarray) -> np.ndarray:
+    """Coriolis parameter f = 2 * Omega * sin(lat) in s^-1."""
+    return 2.0 * OMEGA_RAD_S * np.sin(np.radians(np.asarray(lats_deg, dtype=np.float64)))
+
+
+def relative_vorticity_1e5(absv_s_inv: np.ndarray, lats_deg: np.ndarray) -> np.ndarray:
+    """Compute relative vorticity (ABSV - f) in units of 1e-5 s^-1."""
+    lats = np.asarray(lats_deg, dtype=np.float64)
+    if lats.ndim == 1 and np.asarray(absv_s_inv).ndim == 2:
+        lats = lats[:, None]
+    return (np.asarray(absv_s_inv, dtype=np.float64) - coriolis_f(lats)) * 1e5
+
+
+def _boxcar_smooth(arr: np.ndarray, passes: int = 1) -> np.ndarray:
+    out = np.asarray(arr, dtype=np.float64)
+    for _ in range(max(0, int(passes))):
+        pad = np.pad(out, 1, mode="edge")
+        out = (
+            pad[:-2, :-2] + pad[:-2, 1:-1] + pad[:-2, 2:]
+            + pad[1:-1, :-2] + pad[1:-1, 1:-1] + pad[1:-1, 2:]
+            + pad[2:, :-2] + pad[2:, 1:-1] + pad[2:, 2:]
+        ) / 9.0
+    return out
+
+
+def temperature_advection_c_per_hr(
+    u_ms: np.ndarray,
+    v_ms: np.ndarray,
+    temp_k: np.ndarray,
+    lats_1d: np.ndarray,
+    lons_1d: np.ndarray,
+    smooth_passes: int = 1,
+) -> np.ndarray:
+    """Compute horizontal temperature advection -(u dT/dx + v dT/dy) in degC/hour."""
+    t_arr = np.asarray(temp_k, dtype=np.float64)
+    u_arr = np.asarray(u_ms, dtype=np.float64)
+    v_arr = np.asarray(v_ms, dtype=np.float64)
+    lats_arr = np.asarray(lats_1d, dtype=np.float64)
+    lons_arr = np.asarray(lons_1d, dtype=np.float64)
+    if lats_arr.ndim == 2:
+        lats_arr = lats_arr[:, 0]
+    if lons_arr.ndim == 2:
+        lons_arr = lons_arr[0, :]
+    lats_rad = np.radians(lats_arr)
+    lons_rad = np.radians(lons_arr)
+
+    dlat = np.gradient(lats_rad)[:, None]
+    dlon = np.gradient(lons_rad)[None, :]
+    dy = EARTH_RADIUS_M * dlat
+    dx = EARTH_RADIUS_M * np.cos(lats_rad)[:, None] * dlon
+
+    dT_dy, dT_dx = np.gradient(t_arr)
+    dT_dy = dT_dy / dy
+    dT_dx = dT_dx / dx
+
+    adv_c_hr = -(u_arr * dT_dx + v_arr * dT_dy) * 3600.0
+    if smooth_passes > 0:
+        adv_c_hr = _boxcar_smooth(adv_c_hr, passes=smooth_passes)
+    return adv_c_hr
+
+
+def mslp_change_24h_hpa(
+    mslp_curr_pa: np.ndarray,
+    mslp_prev24_pa: np.ndarray,
+    forecast_hour: int = 24,
+) -> np.ndarray | None:
+    """Compute 24-hour MSLP change in hPa; returns None when forecast_hour < 24."""
+    if forecast_hour < 24:
+        return None
+    return (np.asarray(mslp_curr_pa, dtype=np.float64) - np.asarray(mslp_prev24_pa, dtype=np.float64)) / 100.0
+
+
+def bulk_shear_kt(
+    u_500_ms: np.ndarray,
+    v_500_ms: np.ndarray,
+    u_10m_ms: np.ndarray,
+    v_10m_ms: np.ndarray,
+) -> np.ndarray:
+    """Approximate 0-6 km bulk shear as |V_500mb - V_10m| in knots."""
+    du = np.asarray(u_500_ms, dtype=np.float64) - np.asarray(u_10m_ms, dtype=np.float64)
+    dv = np.asarray(v_500_ms, dtype=np.float64) - np.asarray(v_10m_ms, dtype=np.float64)
+    return np.hypot(du, dv) * MS_TO_KT
