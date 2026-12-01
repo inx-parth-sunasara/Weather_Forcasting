@@ -46,6 +46,28 @@ class ContourOverlay:
         smoothed_xy = np.apply_along_axis(lambda col: np.convolve(col, kernel, mode="valid"), axis=0, arr=padded_y)
         return smoothed_xy
 
+    @staticmethod
+    def boxcar_smooth_2d(values: np.ndarray, passes: int = 1) -> np.ndarray:
+        """Pure-NumPy 3x3 boxcar smoothing repeated `passes` times (display only)."""
+        arr = np.asarray(values, dtype=np.float64)
+        for _ in range(max(0, int(passes))):
+            padded = np.pad(arr, 1, mode="edge")
+            arr = (
+                padded[:-2, :-2] + padded[:-2, 1:-1] + padded[:-2, 2:]
+                + padded[1:-1, :-2] + padded[1:-1, 1:-1] + padded[1:-1, 2:]
+                + padded[2:, :-2] + padded[2:, 1:-1] + padded[2:, 2:]
+            ) / 9.0
+        return arr
+
+    @staticmethod
+    def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+        r_km = 6371.0
+        p1, p2 = np.radians(lat1), np.radians(lat2)
+        dp = np.radians(lat2 - lat1)
+        dl = np.radians(lon2 - lon1)
+        a = np.sin(dp / 2.0) ** 2 + np.cos(p1) * np.cos(p2) * np.sin(dl / 2.0) ** 2
+        return float(2.0 * r_km * np.arcsin(np.sqrt(np.clip(a, 0.0, 1.0))))
+
     @classmethod
     def draw_mslp_isobars(
         cls,
@@ -59,9 +81,13 @@ class ContourOverlay:
         fontsize: float = 7.5,
         zorder: int = 5,
         smooth_sigma: float = 1.8,
+        smooth_passes: int = 0,
+        inline_labels: bool = True,
     ):
-        """Draw labeled Gaussian-smoothed MSLP isobars every `interval_hpa` (default 4 hPa) on a GeoAxes."""
+        """Draw labeled smoothed MSLP isobars every `interval_hpa` (default 4 hPa) on a GeoAxes."""
         hpa = cls.normalize_hpa(mslp_values)
+        if smooth_passes > 0:
+            hpa = cls.boxcar_smooth_2d(hpa, passes=smooth_passes)
         if smooth_sigma > 0.0:
             hpa = cls.gaussian_smooth_2d(hpa, sigma=smooth_sigma)
         vmin = float(np.floor(np.nanmin(hpa) / interval_hpa) * interval_hpa)
@@ -78,16 +104,20 @@ class ContourOverlay:
             transform=ccrs.PlateCarree(),
             zorder=zorder,
         )
-        ax.clabel(
+        lbl_texts = ax.clabel(
             cs,
             levels=levels,
-            inline=True,
+            inline=inline_labels,
             inline_spacing=4,
             fmt="%d",
             fontsize=fontsize,
             colors=color,
         )
-        return cs
+        if not inline_labels and lbl_texts:
+            stroke = [path_effects.withStroke(linewidth=2.2, foreground="#ffffff")]
+            for t in lbl_texts:
+                t.set_path_effects(stroke)
+        return cs, lbl_texts, hpa
 
     @classmethod
     def render_mslp_rgba(
@@ -144,6 +174,9 @@ class ContourOverlay:
         draw_hl: bool = False,
         barb_step: int = 12,
         smooth_sigma: float = 1.8,
+        smooth_passes: int = 0,
+        hl_min_separation_km: float = 800.0,
+        clabel_edge_margin_px: int = 25,
         grid_proj: Optional[Dict[str, Any]] = None,
     ) -> Image.Image:
         """Render MSLP isobars + H/L markers, height contours, and/or wind barbs onto transparent RGBA."""
@@ -155,6 +188,8 @@ class ContourOverlay:
         for spine in ax.spines.values():
             spine.set_visible(False)
 
+        mslp_lbl_texts = []
+        hl_texts = []
         if mslp_values is not None:
             # Stride dense grids (e.g. 3km HRRR) to ~250px height for fast isobar & H/L rendering
             c_step = max(1, mslp_values.shape[0] // 260)
@@ -163,9 +198,17 @@ class ContourOverlay:
             lats_c = lats[::c_step, ::c_step] if lats.ndim == 2 else lats[::c_step]
             eff_sigma = smooth_sigma / c_step if c_step > 1 else smooth_sigma
 
-            cls.draw_mslp_isobars(ax=ax, lons=lons_c, lats=lats_c, mslp_values=mslp_c, interval_hpa=4.0, smooth_sigma=eff_sigma)
+            _, mslp_lbl_texts, hpa = cls.draw_mslp_isobars(
+                ax=ax,
+                lons=lons_c,
+                lats=lats_c,
+                mslp_values=mslp_c,
+                interval_hpa=4.0,
+                smooth_sigma=eff_sigma,
+                smooth_passes=smooth_passes,
+                inline_labels=not draw_hl,
+            )
             if draw_hl:
-                hpa = cls.gaussian_smooth_2d(cls.normalize_hpa(mslp_c), sigma=eff_sigma)
                 bounds = region_cfg["bounds"]
                 lat_2d = lats_c if lats_c.ndim == 2 else lats_c[:, None]
                 lon_2d = lons_c if lons_c.ndim == 2 else lons_c[None, :]
@@ -189,13 +232,13 @@ class ContourOverlay:
                 local_max = (hpa == win_max) & mask_box & mask_edge & (hpa > 1018.0)
                 local_min = (hpa == win_min) & mask_box & mask_edge & (hpa < 1012.0)
 
-                def _select_spaced(pts, vals, reverse=True, min_deg=7.0, limit=4):
+                def _select_spaced(pts, vals, reverse=True, min_km=hl_min_separation_km, limit=4):
                     ordered = sorted(pts, key=lambda p: float(vals[p[0], p[1]]), reverse=reverse)
                     chosen = []
                     for iy, ix in ordered:
                         la = float(lats_c[iy, ix]) if lats_c.ndim == 2 else float(lats_c[iy])
                         lo = float(lons_c[iy, ix]) if lons_c.ndim == 2 else float(lons_c[ix])
-                        if all(np.hypot(la - cla, lo - clo) >= min_deg for _, _, cla, clo in chosen):
+                        if all(cls._haversine_km(la, lo, cla, clo) >= min_km for _, _, cla, clo in chosen):
                             chosen.append((iy, ix, la, lo))
                         if len(chosen) >= limit:
                             break
@@ -204,15 +247,15 @@ class ContourOverlay:
                 hl_stroke = [path_effects.withStroke(linewidth=2.5, foreground="#111111")]
                 val_stroke = [path_effects.withStroke(linewidth=1.8, foreground="#111111")]
                 for iy, ix, la, lo in _select_spaced(np.argwhere(local_max), hpa, reverse=True):
-                    ax.text(lo, la, "H", color="#38b6ff", fontsize=24, fontweight="bold",
-                            ha="center", va="center", transform=ccrs.PlateCarree(), zorder=8, path_effects=hl_stroke)
-                    ax.text(lo, la + 1.15, f"{hpa[iy, ix]:.0f}", color="#38b6ff", fontsize=12, fontweight="bold",
-                            ha="center", va="bottom", transform=ccrs.PlateCarree(), zorder=8, path_effects=val_stroke)
+                    hl_texts.append(ax.text(lo, la, "H", color="#38b6ff", fontsize=24, fontweight="bold",
+                            ha="center", va="center", transform=ccrs.PlateCarree(), zorder=8, path_effects=hl_stroke))
+                    hl_texts.append(ax.text(lo, la + 1.15, f"{hpa[iy, ix]:.0f}", color="#38b6ff", fontsize=12, fontweight="bold",
+                            ha="center", va="bottom", transform=ccrs.PlateCarree(), zorder=8, path_effects=val_stroke))
                 for iy, ix, la, lo in _select_spaced(np.argwhere(local_min), hpa, reverse=False):
-                    ax.text(lo, la, "L", color="#ef2b2d", fontsize=24, fontweight="bold",
-                            ha="center", va="center", transform=ccrs.PlateCarree(), zorder=8, path_effects=hl_stroke)
-                    ax.text(lo, la + 1.15, f"{hpa[iy, ix]:.0f}", color="#ef2b2d", fontsize=12, fontweight="bold",
-                            ha="center", va="bottom", transform=ccrs.PlateCarree(), zorder=8, path_effects=val_stroke)
+                    hl_texts.append(ax.text(lo, la, "L", color="#ef2b2d", fontsize=24, fontweight="bold",
+                            ha="center", va="center", transform=ccrs.PlateCarree(), zorder=8, path_effects=hl_stroke))
+                    hl_texts.append(ax.text(lo, la + 1.15, f"{hpa[iy, ix]:.0f}", color="#ef2b2d", fontsize=12, fontweight="bold",
+                            ha="center", va="bottom", transform=ccrs.PlateCarree(), zorder=8, path_effects=val_stroke))
 
         if height_values is not None:
             dam = height_values / 10.0 if np.nanmax(height_values) > 2000.0 else height_values
@@ -242,6 +285,24 @@ class ContourOverlay:
             )
 
         fig.canvas.draw()
+        if mslp_lbl_texts:
+            renderer = fig.canvas.get_renderer()
+            ax_box = ax.get_window_extent(renderer)
+            hl_boxes = [t.get_window_extent(renderer).padded(4.0) for t in hl_texts]
+            changed = False
+            for txt in mslp_lbl_texts:
+                tb = txt.get_window_extent(renderer)
+                if (
+                    tb.x0 < ax_box.x0 + clabel_edge_margin_px
+                    or tb.x1 > ax_box.x1 - clabel_edge_margin_px
+                    or tb.y0 < ax_box.y0 + clabel_edge_margin_px
+                    or tb.y1 > ax_box.y1 - clabel_edge_margin_px
+                    or any(tb.overlaps(hb) for hb in hl_boxes)
+                ):
+                    txt.set_visible(False)
+                    changed = True
+            if changed:
+                fig.canvas.draw()
         buf = np.asarray(fig.canvas.buffer_rgba())
         rgba_im = Image.fromarray(buf, mode="RGBA").copy()
         plt.close(fig)
