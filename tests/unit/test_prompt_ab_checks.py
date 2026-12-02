@@ -149,7 +149,7 @@ def test_palette_sources_report_marks_unverified() -> None:
 def test_placeholder_stops_reach_declared_vmax() -> None:
     """Placeholder colortables end at their declared vmax (no 5% truncation)."""
     ct = yaml.safe_load((REPO_ROOT / "config" / "colortables.yaml").read_text())["colortables"]
-    for key in ("tmp_HAIL", "tmp_LIGHTNING", "tmp_DSWRF", "tmp_HEAT_INDEX_F"):
+    for key in ("tmp_HAIL", "tmp_LIGHTNING", "tmp_WV_K", "tmp_HGT_500"):
         assert float(ct[key]["stops"][-1][0]) == pytest.approx(float(ct[key]["vmax"]))
 
 

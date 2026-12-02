@@ -394,17 +394,25 @@ palettes:
     status: TEMPORARY_COPY
     palette_kind: source_a
   tmp_QPF_IN:
-    source: matplotlib:YlGnBu
-    source_url: https://matplotlib.org/stable/users/explain/colors/colormaps.html
-    reference_file: null
-    status: PLACEHOLDER
-    palette_kind: placeholder
+    status: TEMPORARY_COPY
+    site: weathermodels
+    source: weathermodels
+    evidence:
+      bar_image: gfs__QPF_IN__weathermodels.png
+      sidecar: gfs__QPF_IN__weathermodels.yaml
+      captured_cycle: unknown
+      captured_hour: unknown
+    client_approval: PENDING_EVIDENCE
   tmp_HEAT_INDEX_F:
-    source: matplotlib:YlOrRd
-    source_url: https://matplotlib.org/stable/users/explain/colors/colormaps.html
-    reference_file: null
-    status: PLACEHOLDER
-    palette_kind: placeholder
+    status: TEMPORARY_COPY
+    site: weathermodels
+    source: weathermodels
+    evidence:
+      bar_image: gfs__HEAT_INDEX_F__weathermodels.png
+      sidecar: gfs__HEAT_INDEX_F__weathermodels.yaml
+      captured_cycle: unknown
+      captured_hour: unknown
+    client_approval: PENDING_EVIDENCE
   tmp_WIND_CHILL_F:
     source: matplotlib:PuBu_r
     source_url: https://matplotlib.org/stable/users/explain/colors/colormaps.html
@@ -436,11 +444,15 @@ palettes:
     status: PLACEHOLDER
     palette_kind: placeholder
   tmp_DSWRF:
-    source: matplotlib:YlOrRd
-    source_url: https://matplotlib.org/stable/users/explain/colors/colormaps.html
-    reference_file: null
-    status: PLACEHOLDER
-    palette_kind: placeholder
+    status: TEMPORARY_COPY
+    site: weathermodels
+    source: weathermodels
+    evidence:
+      bar_image: gfs__DSWRF__weathermodels.png
+      sidecar: gfs__DSWRF__weathermodels.yaml
+      captured_cycle: unknown
+      captured_hour: unknown
+    client_approval: PENDING_EVIDENCE
 model_layer_overrides:
   hafsa.rh_700_300_mean:
     source: tropicaltidbits

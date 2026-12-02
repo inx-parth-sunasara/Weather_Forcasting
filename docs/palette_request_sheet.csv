@@ -12,35 +12,9 @@ HELICITY,gfs,1,gfs Helicity,m2/s2,TEMPORARY_COPY,gfs__HELICITY__weathermodels.pn
 SCP,"gfs, hrrr",2,gfs supercell comp; hrrr Super Cell Composite,index,TEMPORARY_COPY,gfs__SCP__weathermodels.png / hrrr__SCP__weathermodels.png
 SHEAR_KT,gfs,1,gfs deep layer wind shear,kt,TEMPORARY_COPY,gfs__SHEAR_KT__weathermodels.png
 LAPSE_RATE,gfs,1,gfs lapse rate,°C/km,TEMPORARY_COPY,gfs__LAPSE_RATE__weathermodels.png
-QPF_IN,"gfs, hrrr",12,gfs tot precip; gfs 6h precip; gfs 3hr QPF; gfs 6hr QPF; gfs 12hr QPF; gfs 24hr QPF; gfs 48hr QPF; gfs 120hr QPF; hrrr Total precip; hrrr 1 hour precip; hrrr Precip & MSLP; gfs precip type & MSLP (precip part),in,PLACEHOLDER,gfs__QPF_IN__weathermodels.png / hrrr__QPF_IN__weathermodels.png
+QPF_IN,"gfs, hrrr",12,gfs tot precip; gfs 6h precip; gfs 3hr QPF; gfs 6hr QPF; gfs 12hr QPF; gfs 24hr QPF; gfs 48hr QPF; gfs 120hr QPF; hrrr Total precip; hrrr 1 hour precip; hrrr Precip & MSLP; gfs precip type & MSLP (precip part),in,TEMPORARY_COPY,gfs__QPF_IN__weathermodels.png / hrrr__QPF_IN__weathermodels.png
 PTYPE,gfs,1,gfs precip type,categorical,TEMPORARY_COPY,gfs__PTYPE__weathermodels.png
 SNOWFALL_IN,"gfs, hrrr",3,gfs snowfall; gfs 24hr snowfall; hrrr Snowfall,in,TEMPORARY_COPY,gfs__SNOWFALL_IN__weathermodels.png / hrrr__SNOWFALL_IN__weathermodels.png
 SNOW_DEPTH_IN,"gfs, hrrr",2,gfs snow depth; hrrr Snow Depth,in,TEMPORARY_COPY,gfs__SNOW_DEPTH_IN__weathermodels.png / hrrr__SNOW_DEPTH_IN__weathermodels.png
 PWAT_IN,"gfs, hrrr",2,gfs pwat; hrrr PWAT,in,TEMPORARY_COPY,gfs__PWAT_IN__weathermodels.png / hrrr__PWAT_IN__weathermodels.png
 IVT,gfs,1,gfs IVT,kg/m/s,TEMPORARY_COPY,gfs__IVT__weathermodels.png
-HEAT_INDEX_F,"gfs, hrrr",2,gfs heat index; hrrr Heat Index,°F,PLACEHOLDER,gfs__HEAT_INDEX_F__weathermodels.png / hrrr__HEAT_INDEX_F__weathermodels.png
-WIND_CHILL_F,hrrr,1,hrrr Wind Chill temp,°F,PLACEHOLDER,hrrr__WIND_CHILL_F__weathermodels.png
-REFC_DBZ,hrrr,1,hrrr Reflectivity,dBZ,TEMPORARY_COPY,hrrr__REFC_DBZ__weathermodels.png
-LIGHTNING,hrrr,1,hrrr Lightning,flashes/km2/5min,PLACEHOLDER,hrrr__LIGHTNING__weathermodels.png
-HAIL,hrrr,1,hrrr Surface Hail,in,PLACEHOLDER,hrrr__HAIL__weathermodels.png
-SMOKE,hrrr,1,hrrr Smoke,mg/m2,TEMPORARY_COPY,hrrr__SMOKE__weathermodels.png
-IR_K,"gfs, hrrr",2,hrrr IR Satellite; gfs sim IR sat,K,TEMPORARY_COPY,hrrr__IR_K__weathermodels.png / gfs__IR_K__weathermodels.png
-WV_K,hrrr,1,hrrr Water Vapor,K,PLACEHOLDER,hrrr__WV_K__weathermodels.png
-DSWRF,gfs,1,gfs Downward short wave flux,W/m2,PLACEHOLDER,gfs__DSWRF__weathermodels.png
-TROPO_PRES,gfs,1,gfs tropopuase press,hPa,TEMPORARY_COPY,gfs__TROPO_PRES__weathermodels.png
-TROPO_THETA,gfs,1,gfs troppause theta,K,TEMPORARY_COPY,gfs__TROPO_THETA__weathermodels.png
-TEMP_ADV,gfs,2,gfs 700mb temp adv; gfs 850mb temp adv,°C/hr,TEMPORARY_COPY,gfs__TEMP_ADV__weathermodels.png
-VORT_REL,gfs,2,gfs 850 mb rel vort; gfs 500mb rel vort,1e-5 s-1,TEMPORARY_COPY,gfs__VORT_REL__weathermodels.png
-PV_330K,gfs,1,gfs 330k Pot vort,PVU,TEMPORARY_COPY,gfs__PV_330K__weathermodels.png
-MSLP_CHG_24H,gfs,1,gfs 24 MSLP change,hPa,TEMPORARY_COPY,gfs__MSLP_CHG_24H__weathermodels.png
-LCL_M,gfs,1,gfs LCL,m,TEMPORARY_COPY,gfs__LCL_M__weathermodels.png
-SFC_TEMP_F,"gfs, hrrr",2,gfs 2mT; hrrr 2m temp,°F,HAVE_VERIFIED,None (verified vs Pivotal)
-DEWPOINT_F,"gfs, hrrr",2,gfs 2m dewpoint; hrrr 2m dewpoint,°F,HAVE_VERIFIED,None (verified vs Pivotal)
-CLOUD_PCT,"gfs, hrrr",2,gfs total cloud cover; hrrr clouds,%,HAVE_VERIFIED,None (client-supplied code)
-RH_PCT,gfs,4,gfs 850mb rel hum; gfs 700mb rel hum; gfs 500 mb rel hum; gfs 700-300mb rel hum,%,HAVE_UNVERIFIED,None for 850 (client_rh_850); 700/500/700-300 unconfirmed
-HAFS_REFC_DBZ,"hafsa, hafsb",2,hafsa Radar & MSLP; hafsb Radar & MSLP,dBZ,HAVE_VERIFIED,None (Tidbits bar)
-HAFS_WIND_KT,"hafsa, hafsb",6,hafsa MSLP & 10m wind; hafsa 850mb height & wind; hafsa 700mb height & wind; hafsb MSLP & 10m wind; hafsb 850mb height & wind; hafsb 700mb height & wind,kt,HAVE_VERIFIED,None (Tidbits synthetic-ramp 0.00)
-HAFS_VORT,"hafsa, hafsb",4,hafsa 850mb vort & wind; hafsa 500mb vort & wind; hafsb 850mb vort & wind; hafsb 500mb vort & wind,1e-5 s-1,HAVE_VERIFIED,None (Tidbits bar)
-HAFS_RH_PCT,"hafsa, hafsb",2,hafsa 700-300mb RH; hafsb 700-300mb RH,%,HAVE_VERIFIED,None (Tidbits bar)
-HAFS_PWAT_IN,"hafsa, hafsb",2,hafsa MSLP & PWAT; hafsb MSLP & PWAT,in,HAVE_UNVERIFIED,None (pending f012 Tidbits map cross-check)
-ANOMALY_NEEDS_DECISION,gfs,13,gfs 2mT anom; gfs 1davg 2mt anom C; gfs 1davg 2mt anom F; gfs 5d 2mt anom C; gfs 5d 2mt anom F; gfs 7d avg 2mt anom C; gfs 7d 2mt anom F; gfs 500mb height anom; gfs 500 mb Z Norm anom; gfs 850 temp anom; gfs 850 temp anom C; gfs pwat anom; gfs precip anom,various,NEED_DECISION,client decision (baseline)
