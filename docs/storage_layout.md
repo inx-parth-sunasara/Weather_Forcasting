@@ -26,3 +26,8 @@ When `storage.raw_stage.enabled` is `true`, downloaded GRIB2 slices are staged t
 ```text
 s3://<bucket>/<raw_stage.prefix>/<model>/<run_id>/<filename>.grib2
 ```
+
+## Scheduler Flow & S3 Lifecycle Rule
+- **Scheduler (`scripts/run_scheduler.py`):** Polls every `poll_interval_min` (`10m`), checks `cycles_lookback` (`2`) cycles from `config/models.yaml` after `availability_offset_min` (`GFS 210m`, `HRRR 45m`, `HAFS 210m`), downloads/renders each newly arrived hour via `latest_runner`, builds GIF/MP4 loops once a cycle is complete, and advances `latest.json` only on complete cycles.
+- **Local retention:** `prune_local_cycles` keeps `scheduler.retention_cycles` (`4`) local cycles per model and never deletes the cycle referenced by `latest.json`.
+- **S3 retention (documented lifecycle rule):** Configure an S3 Lifecycle Expiration rule on `weather-output/*/single/` and `raw/` (e.g., expire objects older than 7 days, excluding `latest.json` and `runs.json` via prefix/tag filters) rather than deleting objects from the scheduler.

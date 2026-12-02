@@ -193,19 +193,25 @@ class S3StorageBackend(BaseStorageBackend):
 
 
 def build_s3_backend_from_settings(settings_cfg: Dict[str, Any], s3_client: Optional[Any] = None) -> Optional[S3StorageBackend]:
-    """Build S3StorageBackend when storage.backend == 's3'."""
+    """Build S3StorageBackend when storage.backend == 's3' (supports env var overrides for Docker/AWS)."""
+    import os
+
     st = settings_cfg.get("storage", {})
-    if str(st.get("backend", "local")).lower() != "s3":
+    backend = os.environ.get("STORAGE_BACKEND", str(st.get("backend", "local"))).lower()
+    if backend != "s3":
         return None
     s3_cfg = st.get("s3", {})
-    bucket = str(s3_cfg.get("bucket") or s3_cfg.get("bucket_name") or "").strip()
+    bucket = str(os.environ.get("S3_BUCKET") or s3_cfg.get("bucket") or s3_cfg.get("bucket_name") or "").strip()
     if not bucket:
         raise StorageError("storage.backend is 's3' but storage.s3.bucket is empty")
+    prefix = str(os.environ.get("S3_PREFIX", s3_cfg.get("prefix", "")))
+    region = str(os.environ.get("AWS_REGION", s3_cfg.get("region", "us-east-1")))
+    endpoint = os.environ.get("AWS_ENDPOINT_URL", s3_cfg.get("endpoint_url") or "")
     return S3StorageBackend(
         bucket_name=bucket,
-        prefix=str(s3_cfg.get("prefix", "")),
-        region=str(s3_cfg.get("region", "us-east-1")),
-        endpoint_url=s3_cfg.get("endpoint_url"),
+        prefix=prefix,
+        region=region,
+        endpoint_url=endpoint,
         upload_workers=int(s3_cfg.get("upload_workers", 4)),
         cache_control_immutable=str(s3_cfg.get("cache_control_immutable", "public, max-age=31536000, immutable")),
         cache_control_pointer=str(s3_cfg.get("cache_control_pointer", "public, max-age=60")),
