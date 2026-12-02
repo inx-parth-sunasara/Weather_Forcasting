@@ -2040,7 +2040,7 @@ def run_latest(
 
         if not dry_run and mode == "full":
             from ..outputs.demo_viewer import write_demo_viewer
-            write_demo_viewer(eff_output_root, root, s3_backend=s3_backend)
+            write_demo_viewer(eff_output_root, project_root, s3_backend=s3_backend)
 
         wall_clock_s = time.perf_counter() - t_wall0
         ot1 = os.times()
