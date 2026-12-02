@@ -150,3 +150,12 @@ def wind_chill_f(t_f: np.ndarray, wind_mph: np.ndarray, below_threshold: str = "
     wc = 35.74 + 0.6215 * t - 35.75 * v_pow + 0.4275 * t * v_pow
     below = t if below_threshold == "temperature" else np.nan
     return np.where((t <= 50.0) & (v > 3.0), wc, below)
+
+
+def apparent_temp_f(t_f: np.ndarray, rh_pct: np.ndarray, wind_mph: np.ndarray) -> np.ndarray:
+    """Apparent Temperature (degF): Heat Index (T>=80F), Wind Chill (T<=50F & V>3mph), else T2m."""
+    t = np.asarray(t_f, dtype=np.float64)
+    hi = heat_index_f(t, rh_pct, below_threshold="temperature")
+    wc = wind_chill_f(t, wind_mph, below_threshold="temperature")
+    v = np.clip(np.asarray(wind_mph, dtype=np.float64), 0.0, None)
+    return np.where(t >= 80.0, hi, np.where((t <= 50.0) & (v > 3.0), wc, t))

@@ -37,7 +37,6 @@ oob_colour: "#d9d9d9"
 storage:
   backend: "local" # options: "local", "s3"
   local_base_path: "./data/output"
-  raw_retention_hours: 48
   s3:
     bucket: ""
     prefix: "weather-output"

@@ -71,21 +71,36 @@ def _sample_source_and_table(
 
 
 def _sample_rendered_legend(frame_path: Path, n_boxes: int) -> Optional[np.ndarray]:
+    """Sample rendered PNG legend using renderer axes geometry [0.08*w+3 .. 0.92*w-3] at yc=(1-0.034)*h."""
     if not frame_path.exists() or n_boxes <= 0:
         return None
     im = np.array(Image.open(frame_path).convert("RGB"))
     h, w, _ = im.shape
     yc = int(round((1.0 - 0.034) * h))
-    # Detect actual rendered bar span (excluding white background and outer border)
-    row = im[yc, :, :].astype(np.float64)
-    non_white = np.where((row.min(axis=1) < 250) & (row.max(axis=1) > 10))[0]
-    if len(non_white) >= 20:
-        x0, x1 = int(non_white[0]) + 2, int(non_white[-1]) - 1
-    else:
-        x0, x1 = int(round(0.082 * w)), int(round(0.918 * w))
+    x0 = int(round(0.08 * w)) + 3
+    x1 = int(round(0.92 * w)) - 3
     fracs = (np.arange(n_boxes, dtype=np.float64) + 0.5) / float(n_boxes)
     xs = np.clip((x0 + fracs * max(1, x1 - x0)).astype(int), 0, w - 1)
     return np.array([np.median(im[yc - 2 : yc + 3, max(0, x - 1) : min(w, x + 2)].reshape(-1, 3), axis=0) for x in xs])
+
+
+def _rgb_to_hex(rgb: np.ndarray) -> str:
+    return "#{:02x}{:02x}{:02x}".format(*[int(np.clip(round(float(c)), 0, 255)) for c in rgb])
+
+
+def _print_refc_mapping(cts: Dict) -> None:
+    refc_path = REPO_ROOT / "data" / "reference" / "tidbits_hafs_refc_mslp_bar.png"
+    if not refc_path.exists():
+        return
+    img = np.array(Image.open(refc_path).convert("RGB"))
+    ori, _m, bbox = detect_bar_mode_and_strip(img, site="tidbits")
+    src_27 = sample_boxes_median_5x5(img, ori, bbox, 27)
+    stops_19 = cts["tmp_REFC_DBZ"]["stops"]
+    print("\n=== REFC_DBZ Box Mapping (27 Tidbits source boxes [5..75 dBZ] -> 19 tmp_REFC_DBZ stops [10..60 dBZ]) ===")
+    for i, hx in enumerate(src_27):
+        dbz_src = 5.0 + i * 2.5
+        match = next((s for s in stops_19 if abs(float(s[0]) - dbz_src) < 1e-3), None)
+        print(f"  src[{i:2d}] {dbz_src:4.1f} dBZ {hx} -> stop={match}")
 
 
 def main() -> None:
@@ -96,7 +111,8 @@ def main() -> None:
     cts = yaml.safe_load(COLORTABLES_PATH.read_text())["colortables"]
     ps = yaml.safe_load(PALETTE_SOURCES_PATH.read_text())["palettes"]
 
-    print(f"{'palette':20s} | {'src_vs_tbl (mean/max)':22s} | {'tbl_vs_leg (mean/max)':22s} | flag")
+    print(f"{'palette':20s} | {'src_vs_tbl (mean/max)':22s} | {'src_vs_render (mean/max)':24s} | status")
+    flagged_details = []
     for pal_name in sorted(ps):
         entry = ps[pal_name]
         if entry.get("status") != "TEMPORARY_COPY":
@@ -128,16 +144,24 @@ def main() -> None:
         s_str = f"{np.mean(d1):5.1f} / {np.max(d1):5.1f}"
 
         rel_frame = PALETTE_TO_FRAME.get(pal_name)
-        leg_rgb = _sample_rendered_legend(REVIEW_DIR / rel_frame, n_boxes=len(stops)) if rel_frame else None
+        leg_rgb = _sample_rendered_legend(REVIEW_DIR / rel_frame, n_boxes=len(src_rgb)) if rel_frame else None
         if leg_rgb is not None:
-            tbl_full = np.array([_hex_to_rgb(s[1]) for s in stops], dtype=np.float64)
-            d2 = np.linalg.norm(tbl_full - leg_rgb, axis=1)
-            l_str = f"{np.mean(d2):5.1f} / {np.max(d2):5.1f}"
-            flag = "FLAG (>10)" if (np.mean(d1) > 10.0 or np.mean(d2) > 10.0) else "OK"
+            d_sr = np.linalg.norm(src_rgb - leg_rgb, axis=1)
+            r_str = f"{np.mean(d_sr):5.1f} / {np.max(d_sr):5.1f}"
+            status = "FLAG (>10)" if np.mean(d_sr) > 10.0 else "OK"
+            if np.mean(d_sr) > 10.0:
+                flagged_details.append((pal_name, src_rgb, tbl_rgb, leg_rgb, d_sr))
         else:
-            l_str = "no_verify_frame"
-            flag = "FLAG (>10)" if np.mean(d1) > 10.0 else "OK (no frame)"
-        print(f"{pal_name:20s} | {s_str:22s} | {l_str:22s} | {flag}")
+            r_str = "no_verify_frame"
+            status = "FLAG (>10)" if np.mean(d1) > 10.0 else "OK (no frame)"
+        print(f"{pal_name:20s} | {s_str:22s} | {r_str:24s} | {status}")
+
+    _print_refc_mapping(cts)
+    for pal_name, src_rgb, tbl_rgb, leg_rgb, d_sr in flagged_details[:5]:
+        print(f"\n--- Per-sample (>10): {pal_name} (mean={np.mean(d_sr):.1f}, n={len(src_rgb)}) ---")
+        step = max(1, len(src_rgb) // 8)
+        for idx in range(0, len(src_rgb), step):
+            print(f"  idx={idx:2d} | src={_rgb_to_hex(src_rgb[idx])} | tbl={_rgb_to_hex(tbl_rgb[idx])} | ren={_rgb_to_hex(leg_rgb[idx])} | dist={d_sr[idx]:5.1f}")
 
 
 if __name__ == "__main__":

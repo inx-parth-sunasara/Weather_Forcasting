@@ -1,12 +1,60 @@
-family,source_tier,site_or_lib,source_url,link_check_result,status
-PTYPE,A,pivotal,https://www.pivotalweather.com/model.php,unverified (HTTP 405 Not Allowed via urllib; used existing inbox crops),TEMPORARY_COPY
-REFC_DBZ,A,tropicaltidbits,https://www.tropicaltidbits.com/analysis/models/,HTTP 200 OK; used data/reference/tidbits_hafs_refc_mslp_bar.png,TEMPORARY_COPY
-PWAT_IN,A,tropicaltidbits,https://www.tropicaltidbits.com/analysis/models/,HTTP 200 OK; used data/reference/inbox/gfs__PWAT_IN__tidbits.png,TEMPORARY_COPY
-QPF_IN,C,matplotlib:YlGnBu,https://matplotlib.org/stable/users/explain/colors/colormaps.html,HTTP 200 OK; Source B WPC table not fetched; PLACEHOLDER,PLACEHOLDER
-HEAT_INDEX_F,C,matplotlib:YlOrRd,https://matplotlib.org/stable/users/explain/colors/colormaps.html,HTTP 200 OK; nws_heat (weather.gov/safety/heat-index) HTTP 200 has 4 hazard tiers only; PLACEHOLDER,PLACEHOLDER
-WIND_CHILL_F,C,matplotlib:PuBu_r,https://matplotlib.org/stable/users/explain/colors/colormaps.html,HTTP 200 OK; nws_windchill (weather.gov/safety/cold-wind-chill-chart) HTTP 200 has chart only; PLACEHOLDER,PLACEHOLDER
-LIGHTNING,C,matplotlib:plasma,https://matplotlib.org/stable/users/explain/colors/colormaps.html,HTTP 200 OK; PLACEHOLDER,PLACEHOLDER
-HAIL,C,matplotlib:magma,https://matplotlib.org/stable/users/explain/colors/colormaps.html,HTTP 200 OK; PLACEHOLDER,PLACEHOLDER
-WV_K,C,matplotlib:cividis,https://matplotlib.org/stable/users/explain/colors/colormaps.html,"HTTP 200 OK; metpy not installed, ospo_wv HTTP 404 (unverified); PLACEHOLDER",PLACEHOLDER
-HGT_500,C,matplotlib:Spectral_r,https://matplotlib.org/stable/users/explain/colors/colormaps.html,HTTP 200 OK; PLACEHOLDER,PLACEHOLDER
-DSWRF,C,matplotlib:YlOrRd,https://matplotlib.org/stable/users/explain/colors/colormaps.html,HTTP 200 OK; light-start YlOrRd PLACEHOLDER,PLACEHOLDER
+palette_key,family,source_tier,site_or_lib,source_url,link_check_result,status
+client_cloud_cover,client_cloud_cover,A,client,unverified (no URL recorded),unverified (local reference crop only),VERIFIED
+client_rh_850,client_rh_850,A,client,unverified (no URL recorded),unverified (local reference crop only),VERIFIED
+dewpoint_pivotal_sampled,dewpoint_pivotal_sampled,A,pivotal,unverified (no URL recorded),unverified (local reference crop only),VERIFIED
+hafs_height_700_wind,hafs_height_700_wind,A,tropicaltidbits,unverified (no URL recorded),unverified (local reference crop only),PENDING_REFERENCE
+hafs_height_850_wind,hafs_height_850_wind,A,tropicaltidbits,unverified (no URL recorded),unverified (local reference crop only),PENDING_REFERENCE
+hafs_pwat_wind,hafs_pwat_wind,A,tropicaltidbits,unverified (no URL recorded),unverified (local reference crop only),PENDING_REFERENCE
+hafs_refc,hafs_refc,A,tropicaltidbits,unverified (no URL recorded),unverified (local reference crop only),PENDING_REFERENCE
+hafs_rh_700_300,hafs_rh_700_300,A,tropicaltidbits,unverified (no URL recorded),unverified (local reference crop only),PENDING_REFERENCE
+hafs_vort_500,hafs_vort_500,A,tropicaltidbits,unverified (no URL recorded),unverified (local reference crop only),PENDING_REFERENCE
+hafs_vort_850,hafs_vort_850,A,tropicaltidbits,unverified (no URL recorded),unverified (local reference crop only),PENDING_REFERENCE
+hafs_wind_kt,hafs_wind_kt,A,tropicaltidbits,unverified (no URL recorded),unverified (local reference crop only),PENDING_REFERENCE
+mslp,mslp,A,pivotal,unverified (no URL recorded),unverified (local reference crop only),PENDING_REFERENCE
+precipitation,precipitation,A,pivotal,unverified (no URL recorded),unverified (local reference crop only),PENDING_REFERENCE
+pwat_pivotal,pwat_pivotal,A,pivotal,unverified (no URL recorded),unverified (local reference crop only),PENDING_REFERENCE
+qpf_pivotal,qpf_pivotal,A,pivotal,unverified (no URL recorded),unverified (local reference crop only),PENDING_REFERENCE
+temperature,temperature,A,pivotal,unverified (no URL recorded),unverified (local reference crop only),VERIFIED
+temperature_pivotal_sampled_v1,temperature_pivotal_sampled_v1,A,pivotal,unverified (no URL recorded),unverified (local reference crop only),VERIFIED
+temperature_showcase_19stop,temperature_showcase_19stop,A,pivotal,unverified (no URL recorded),unverified (local reference crop only),VERIFIED
+tmp_CAPE_JKG,CAPE_JKG,A,weathermodels.com,unverified (no URL recorded),unverified (local reference crop only),TEMPORARY_COPY
+tmp_CIN,CIN,A,pivotal,unverified (no URL recorded),unverified (local reference crop only),TEMPORARY_COPY
+tmp_DSWRF,DSWRF,C,matplotlib:YlOrRd,https://matplotlib.org/stable/users/explain/colors/colormaps.html,HTTP 200 OK; light-start YlOrRd PLACEHOLDER,PLACEHOLDER
+tmp_GUST_KT,GUST_KT,A,weathermodels.com,unverified (no URL recorded),unverified (local reference crop only),TEMPORARY_COPY
+tmp_HAIL,HAIL,C,matplotlib:magma,https://matplotlib.org/stable/users/explain/colors/colormaps.html,HTTP 200 OK; PLACEHOLDER,PLACEHOLDER
+tmp_HEAT_INDEX_F,HEAT_INDEX_F,C,matplotlib:YlOrRd,https://matplotlib.org/stable/users/explain/colors/colormaps.html,HTTP 200 OK; nws_heat (weather.gov/safety/heat-index) HTTP 200 has 4 hazard tiers only; PLACEHOLDER,PLACEHOLDER
+tmp_HELICITY,HELICITY,A,weathermodels.com,unverified (no URL recorded),unverified (local reference crop only),TEMPORARY_COPY
+tmp_HGT_500,HGT_500,C,matplotlib:Spectral_r,https://matplotlib.org/stable/users/explain/colors/colormaps.html,HTTP 200 OK; PLACEHOLDER,PLACEHOLDER
+tmp_IR_K,IR_K,A,weathermodels.com,unverified (no URL recorded),unverified (local reference crop only),TEMPORARY_COPY
+tmp_IVT,IVT,A,weathermodels.com,unverified (no URL recorded),unverified (local reference crop only),TEMPORARY_COPY
+tmp_LAPSE_RATE,LAPSE_RATE,A,pivotal,unverified (no URL recorded),unverified (local reference crop only),TEMPORARY_COPY
+tmp_LCL_M,LCL_M,A,pivotal,unverified (no URL recorded),unverified (local reference crop only),TEMPORARY_COPY
+tmp_LI,LI,A,weathermodels.com,unverified (no URL recorded),unverified (local reference crop only),TEMPORARY_COPY
+tmp_LIGHTNING,LIGHTNING,C,matplotlib:plasma,https://matplotlib.org/stable/users/explain/colors/colormaps.html,HTTP 200 OK; PLACEHOLDER,PLACEHOLDER
+tmp_MSLP_CHG_24H,MSLP_CHG_24H,A,weathermodels.com,unverified (no URL recorded),unverified (local reference crop only),TEMPORARY_COPY
+tmp_PTYPE_FRZR,PTYPE_FRZR,A,pivotal,unverified (no URL recorded),unverified (local reference crop only),TEMPORARY_COPY
+tmp_PTYPE_RAIN,PTYPE_RAIN,A,pivotal,unverified (no URL recorded),unverified (local reference crop only),TEMPORARY_COPY
+tmp_PTYPE_SLEET,PTYPE_SLEET,A,pivotal,unverified (no URL recorded),unverified (local reference crop only),TEMPORARY_COPY
+tmp_PTYPE_SNOW,PTYPE_SNOW,A,pivotal,unverified (no URL recorded),unverified (local reference crop only),TEMPORARY_COPY
+tmp_PV_330K,PV_330K,A,weathermodels.com,unverified (no URL recorded),unverified (local reference crop only),TEMPORARY_COPY
+tmp_PWAT_IN,PWAT_IN,A,tropicaltidbits,https://www.tropicaltidbits.com/analysis/models/,HTTP 200 OK; used data/reference/inbox/gfs__PWAT_IN__tidbits.png,TEMPORARY_COPY
+tmp_QPF_IN,QPF_IN,C,matplotlib:YlGnBu,https://matplotlib.org/stable/users/explain/colors/colormaps.html,HTTP 200 OK; Source B WPC table not fetched; PLACEHOLDER,PLACEHOLDER
+tmp_REFC_DBZ,REFC_DBZ,A,tropicaltidbits,https://www.tropicaltidbits.com/analysis/models/,HTTP 200 OK; used data/reference/tidbits_hafs_refc_mslp_bar.png,TEMPORARY_COPY
+tmp_SCP,SCP,A,weathermodels.com,unverified (no URL recorded),unverified (local reference crop only),TEMPORARY_COPY
+tmp_SHEAR_KT,SHEAR_KT,A,weathermodels.com,unverified (no URL recorded),unverified (local reference crop only),TEMPORARY_COPY
+tmp_SMOKE,SMOKE,A,weathermodels.com,unverified (no URL recorded),unverified (local reference crop only),TEMPORARY_COPY
+tmp_SNOWFALL_IN,SNOWFALL_IN,A,weathermodels.com,unverified (no URL recorded),unverified (local reference crop only),TEMPORARY_COPY
+tmp_SNOW_DEPTH_IN,SNOW_DEPTH_IN,A,weathermodels.com,unverified (no URL recorded),unverified (local reference crop only),TEMPORARY_COPY
+tmp_TEMP_ADV,TEMP_ADV,A,weathermodels.com,unverified (no URL recorded),unverified (local reference crop only),TEMPORARY_COPY
+tmp_THICK_1000_500,THICK_1000_500,A,weathermodels.com,unverified (no URL recorded),unverified (local reference crop only),TEMPORARY_COPY
+tmp_TROPO_PRES,TROPO_PRES,A,weathermodels.com,unverified (no URL recorded),unverified (local reference crop only),TEMPORARY_COPY
+tmp_TROPO_THETA,TROPO_THETA,A,weathermodels.com,unverified (no URL recorded),unverified (local reference crop only),TEMPORARY_COPY
+tmp_T_UPPER_C,T_UPPER_C,A,weathermodels.com,unverified (no URL recorded),unverified (local reference crop only),TEMPORARY_COPY
+tmp_VORT_REL,VORT_REL,A,weathermodels.com,unverified (no URL recorded),unverified (local reference crop only),TEMPORARY_COPY
+tmp_WIND_10M_KT,WIND_10M_KT,A,weathermodels.com,unverified (no URL recorded),unverified (local reference crop only),TEMPORARY_COPY
+tmp_WIND_CHILL_F,WIND_CHILL_F,C,matplotlib:PuBu_r,https://matplotlib.org/stable/users/explain/colors/colormaps.html,HTTP 200 OK; nws_windchill (weather.gov/safety/cold-wind-chill-chart) HTTP 200 has chart only; PLACEHOLDER,PLACEHOLDER
+tmp_WIND_UPPER_KT,WIND_UPPER_KT,A,weathermodels.com,unverified (no URL recorded),unverified (local reference crop only),TEMPORARY_COPY
+tmp_WV_K,WV_K,C,matplotlib:cividis,https://matplotlib.org/stable/users/explain/colors/colormaps.html,"HTTP 200 OK; metpy not installed, ospo_wv HTTP 404 (unverified); PLACEHOLDER",PLACEHOLDER
+wind,wind,A,pivotal,unverified (no URL recorded),unverified (local reference crop only),PENDING_REFERENCE
+wind_10m_pivotal,wind_10m_pivotal,A,pivotal,unverified (no URL recorded),unverified (local reference crop only),PENDING_REFERENCE
+wind_upper_pivotal,wind_upper_pivotal,A,pivotal,unverified (no URL recorded),unverified (local reference crop only),PENDING_REFERENCE

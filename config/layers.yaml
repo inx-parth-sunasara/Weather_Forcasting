@@ -651,7 +651,7 @@ pipeline_layers:
   heat_index:
     kind: heat_index
     colortable: tmp_HEAT_INDEX_F
-    title: "{model_display} 2M HEAT INDEX [\xB0F]"
+    title: "{model_display} 2M APPARENT TEMP / HEAT INDEX [\xB0F]"
     cbar_ticks:
     - 60
     - 70
@@ -661,7 +661,7 @@ pipeline_layers:
     - 110
     - 120
     cbar_label: "\xB0F"
-    below_threshold: transparent
+    below_threshold: apparent
     under_white: true
     hours:
       gfs:

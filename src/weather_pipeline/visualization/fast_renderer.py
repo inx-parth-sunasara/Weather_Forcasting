@@ -172,6 +172,7 @@ class FastTemperatureRenderer:
         font: ImageFont.FreeTypeFont,
         eff_line_style: str = "default",
         grid_proj: Optional[Dict[str, Any]] = None,
+        skip_label_below: Optional[float] = None,
     ) -> List[Tuple[float, float, float]]:
         """Shared station numbers extraction & drawing across all layers."""
         if len(label_pts) == 0:
@@ -197,6 +198,8 @@ class FastTemperatureRenderer:
         recorded = []
         for val, (lat, lon, px_x, px_y) in zip(l_vals, label_pts):
             if not np.isfinite(val):
+                continue
+            if skip_label_below is not None and val < skip_label_below:
                 continue
             draw.text(
                 (px_x, px_y),
@@ -436,6 +439,8 @@ class FastTemperatureRenderer:
         show_station_numbers: Optional[bool] = None,
         allow_uniform: bool = False,
         grid_proj: Optional[Dict[str, Any]] = None,
+        nan_is_transparent: bool = False,
+        sparse: bool = False,
     ) -> Tuple[Path, Dict[str, float]]:
         """Render a single frame using cached overlay + direct bilinear raster LUT + PIL text."""
         t0 = time.perf_counter()
@@ -517,7 +522,7 @@ class FastTemperatureRenderer:
         )
 
         # Safety check 2: detect constant row/column banding artifacts
-        if not allow_uniform:
+        if not allow_uniform and not sparse:
             row_var_mean = float(np.mean(np.var(interp, axis=1)))
             col_var_mean = float(np.mean(np.var(interp, axis=0)))
             if row_var_mean < 1e-4 or col_var_mean < 1e-4:
@@ -533,7 +538,7 @@ class FastTemperatureRenderer:
         raster_rgb = lut_rgb[idx]
         nan_mask = ~np.isfinite(interp)
         if np.any(nan_mask):
-            raster_rgb[nan_mask] = (217, 217, 217)  # oob_colour #d9d9d9
+            raster_rgb[nan_mask] = (255, 255, 255) if nan_is_transparent else (217, 217, 217)
         if oob_mask is not None:
             raster_rgb[oob_mask] = (217, 217, 217)  # oob_colour #d9d9d9
 
@@ -561,6 +566,7 @@ class FastTemperatureRenderer:
         lbl_font = _find_font(bold=True, size=int(round(8.0 * scale)))
         label_pts = assets["label_pts"]
         eff_show_nums = (branding_cfg or {}).get("show_station_numbers", True) if show_station_numbers is None else show_station_numbers
+        skip_below = float(levels_edges[0]) if (sparse or nan_is_transparent) else None
         if eff_show_nums and len(label_pts) > 0:
             cls.draw_station_numbers(
                 draw=draw,
@@ -571,6 +577,7 @@ class FastTemperatureRenderer:
                 font=lbl_font,
                 eff_line_style=eff_line_style,
                 grid_proj=grid_proj,
+                skip_label_below=skip_below,
             )
 
         # 5. Quantize & Save PNG

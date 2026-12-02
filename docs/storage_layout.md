@@ -1,7 +1,7 @@
 # Storage Layout & Retention Policy
 
 ## Local Directories
-- `data/raw/` — Downloaded GRIB2 slices and `.idx` caches (`<model>/<YYYYMMDD>/<HHz>/`). Ignored in git. Cleaned automatically based on `retention.raw_grib_keep_hours` (`6h` in `config/models.yaml`) and `storage.raw_retention_hours` (`48h` in `config/settings.yaml`).
+- `data/raw/` — Downloaded GRIB2 slices and `.idx` caches (`<model>/<YYYYMMDD>/<HHz>/`). Ignored in git. Cleaned automatically based on `retention.raw_grib_keep_hours` (`6h` in `config/models.yaml`).
 - `data/output/` — Published production artifacts (`--mode full`). Ignored in git. The relative path under `data/output/` mirrors the S3 object key layout 1:1.
 - `data/review/` — Scratch verification renders (`--mode verify`). Ignored in git. Never published to S3 or `latest.json`.
 

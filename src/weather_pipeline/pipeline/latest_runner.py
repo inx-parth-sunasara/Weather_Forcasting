@@ -137,6 +137,11 @@ def required_queries_for_layer_hour(
             {"var": "TMP", "level": "2 m above ground", "tag": "TMP"},
             {"var": "RH", "level": "2 m above ground", "tag": "RH"},
         ])
+        if str(lcfg.get("below_threshold", "apparent")) == "apparent":
+            qs.extend([
+                {"var": "UGRD", "level": "10 m above ground", "tag": "UGRD"},
+                {"var": "VGRD", "level": "10 m above ground", "tag": "VGRD"},
+            ])
     elif kind == "wind_chill":
         qs.extend([
             {"var": "TMP", "level": "2 m above ground", "tag": "TMP"},
@@ -949,13 +954,17 @@ def _render_frame_task(job: Dict[str, Any]) -> Dict[str, Any]:
             prev, _, _, _ = GribReader.read_message(hour_paths[h - win][("APCP", "surface", apcp_total_ftime(h - win))], 1, lat_b, lon_b)
             vals = np.clip((cur - prev) / 25.4, 0.0, None)
     elif kind == "heat_index":
-        from ..processing.derived import heat_index_f
+        from ..processing.derived import apparent_temp_f, heat_index_f
         tk, lats, lons, meta = GribReader.read_message(hour_paths[h][("TMP", "2 m above ground", None)], 1, lat_b, lon_b)
         rh, _, _, _ = GribReader.read_message(hour_paths[h][("RH", "2 m above ground", None)], 1, lat_b, lon_b)
-        bt = str(lcfg.get("below_threshold", "transparent"))
-        vals = heat_index_f(UnitConverter.kelvin_to_fahrenheit(tk), rh, below_threshold=bt)
-        if bt == "transparent":
-            vals = np.where(np.isfinite(tk) & ~np.isfinite(vals), -999.0, vals)
+        bt = str(lcfg.get("below_threshold", "apparent"))
+        tf = UnitConverter.kelvin_to_fahrenheit(tk)
+        if bt == "apparent":
+            u, _, _, _ = GribReader.read_message(hour_paths[h][("UGRD", "10 m above ground", None)], 1, lat_b, lon_b)
+            v, _, _, _ = GribReader.read_message(hour_paths[h][("VGRD", "10 m above ground", None)], 1, lat_b, lon_b)
+            vals = apparent_temp_f(tf, rh, np.hypot(u, v) * 2.23693629)
+        else:
+            vals = heat_index_f(tf, rh, below_threshold=bt)
     elif kind == "wind_chill":
         from ..processing.derived import wind_chill_f
         tk, lats, lons, meta = GribReader.read_message(hour_paths[h][("TMP", "2 m above ground", None)], 1, lat_b, lon_b)
@@ -963,8 +972,6 @@ def _render_frame_task(job: Dict[str, Any]) -> Dict[str, Any]:
         v, _, _, _ = GribReader.read_message(hour_paths[h][("VGRD", "10 m above ground", None)], 1, lat_b, lon_b)
         bt = str(lcfg.get("below_threshold", "transparent"))
         vals = wind_chill_f(UnitConverter.kelvin_to_fahrenheit(tk), np.hypot(u, v) * 2.23693629, below_threshold=bt)
-        if bt == "transparent":
-            vals = np.where(np.isfinite(tk) & ~np.isfinite(vals), -999.0, vals)
     elif kind == "scalar":
         raw, lats, lons, meta = GribReader.read_message(hour_paths[h][(lcfg["var"], lcfg["level"], None)], 1, lat_b, lon_b)
         vals = raw * float(lcfg.get("scale", 1.0)) + float(lcfg.get("offset", 0.0))
@@ -1053,6 +1060,8 @@ def _render_frame_task(job: Dict[str, Any]) -> Dict[str, Any]:
             or (bool(lcfg.get("allow_uniform_f000", False)) and h == 0)
         ),
         grid_proj=meta.get("grid_proj"),
+        nan_is_transparent=(str(lcfg.get("below_threshold", "")) == "transparent"),
+        sparse=bool(lcfg.get("sparse", False)),
     )
     import resource
     return {

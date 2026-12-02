@@ -144,3 +144,68 @@ def test_palette_sources_report_marks_unverified() -> None:
     for r in rows:
         if "405" in r["link_check_result"] or "404" in r["link_check_result"]:
             assert "unverified" in r["link_check_result"].lower()
+
+
+def test_placeholder_stops_reach_declared_vmax() -> None:
+    """Placeholder colortables end at their declared vmax (no 5% truncation)."""
+    ct = yaml.safe_load((REPO_ROOT / "config" / "colortables.yaml").read_text())["colortables"]
+    for key in ("tmp_HAIL", "tmp_LIGHTNING", "tmp_DSWRF", "tmp_HEAT_INDEX_F"):
+        assert float(ct[key]["stops"][-1][0]) == pytest.approx(float(ct[key]["vmax"]))
+
+
+def test_apparent_temp_three_regimes() -> None:
+    """apparent_temp_f uses Heat Index (>=80F), Wind Chill (<=50F, >3mph), and T2m in between."""
+    from weather_pipeline.processing.derived import apparent_temp_f
+
+    res = apparent_temp_f(
+        np.array([[90.0, 0.0, 65.0]]),
+        np.array([[70.0, 50.0, 50.0]]),
+        np.array([[5.0, 15.0, 10.0]]),
+    )
+    assert res[0, 0] == pytest.approx(105.9, abs=0.5)
+    assert res[0, 1] == pytest.approx(-19.4, abs=0.5)
+    assert res[0, 2] == pytest.approx(65.0)
+
+
+def test_all_zero_hail_renders_white_without_crash(tmp_path: Path) -> None:
+    """An all-zero sparse hail field renders #ffffff inside domain without tripping uniform-QC."""
+    vals = np.zeros((20, 30), dtype=np.float64)
+    im = _render_synthetic(tmp_path, "tmp_HAIL", vals, under_white=True)
+    h, w = im.shape[:2]
+    px = tuple(int(c) for c in im[int(h * 0.5), int(w * 0.3)])
+    assert px == (255, 255, 255)
+
+
+def test_nan_is_transparent_renders_white_not_oob_grey(tmp_path: Path) -> None:
+    """nan_is_transparent=True renders in-domain NaNs as #ffffff without -999 sentinel."""
+    settings = yaml.safe_load((REPO_ROOT / "config" / "settings.yaml").read_text())
+    regions = yaml.safe_load((REPO_ROOT / "config" / "regions.yaml").read_text())["regions"]
+    colortables = yaml.safe_load((REPO_ROOT / "config" / "colortables.yaml").read_text())["colortables"]
+    branding = yaml.safe_load((REPO_ROOT / "config" / "branding.yaml").read_text())
+    reg_cfg = dict(regions["CONUS_mercator"])
+    reg_cfg["region_id"] = "CONUS_mercator"
+    reg_cfg["figure"] = settings.get("figure", {})
+    vals = np.full((20, 30), np.nan, dtype=np.float64)
+    vals[10, 15] = 95.0
+    dest = tmp_path / "nan_trans.png"
+    FastTemperatureRenderer.render_frame(
+        vals_f=vals,
+        lats=np.linspace(20.0, 55.0, 20),
+        lons=np.linspace(-130.0, -60.0, 30),
+        subtitle="Test",
+        dest_path=dest,
+        region_cfg=reg_cfg,
+        colortables_cfg=colortables,
+        branding_cfg=branding,
+        colortable_key="tmp_HEAT_INDEX_F",
+        title_text="Test",
+        cbar_ticks=[60, 80, 100, 125],
+        cbar_label="F",
+        under_white=True,
+        show_station_numbers=False,
+        allow_uniform=True,
+        nan_is_transparent=True,
+    )
+    im = np.array(Image.open(dest).convert("RGB"))
+    h, w = im.shape[:2]
+    assert tuple(int(c) for c in im[int(h * 0.5), int(w * 0.2)]) == (255, 255, 255)
