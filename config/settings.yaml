@@ -53,3 +53,20 @@ logging:
   level: "INFO"
   format: "%(asctime)s [%(levelname)s] [%(name)s] %(message)s"
   file: "./logs/pipeline.log"
+
+scheduler:
+  poll_interval_min: 10
+  cycles_lookback: 2
+  state_dir: "./data/state"
+  heartbeat_file: "./data/state/heartbeat.json"
+  retry_max_attempts: 5
+  retry_backoff_min: [1, 2, 5, 10, 20]
+  retention_cycles:
+    default: 4
+    gfs: 4
+    hrrr: 4
+    hafsa: 4
+    hafsb: 4
+  download_workers: 4
+  aws_download_workers: 12
+  nomads_fallback_workers: 2

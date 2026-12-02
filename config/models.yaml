@@ -26,6 +26,8 @@ models:
     default_region: CONUS_mercator
     stale_hours: 12.0
     latency_minutes: 180
+    availability_offset_min: 210
+    # Cycle counts per model are still unconfirmed by the client.
     active_layers:
     - temperature_2m
     - dewpoint_2m
@@ -199,6 +201,8 @@ models:
     default_region: CONUS_hrrr
     stale_hours: 3.0
     latency_minutes: 50
+    availability_offset_min: 45
+    # Cycle counts per model are still unconfirmed by the client.
     active_layers:
     - temperature_2m
     - dewpoint_2m
@@ -399,6 +403,13 @@ models:
     max_storms_per_cycle: 3
     stale_hours: 12.0
     latency_minutes: 120
+    availability_offset_min: 210
+    # Cycle counts per model are still unconfirmed by the client.
+    cycles:
+      "00": {}
+      "06": {}
+      "12": {}
+      "18": {}
     palette_confirmation: pending_client_confirmation
     active_layers:
     - rh_700_300_mean
@@ -444,6 +455,20 @@ models:
     max_storms_per_cycle: 3
     stale_hours: 12.0
     latency_minutes: 120
+    availability_offset_min: 210
+    # Cycle counts per model are still unconfirmed by the client.
+    cycles:
+      "00": {}
+      "06": {}
+      "12": {}
+      "18": {}
+    availability_offset_min: 210
+    # Cycle counts per model are still unconfirmed by the client.
+    cycles:
+      "00": {}
+      "06": {}
+      "12": {}
+      "18": {}
     palette_confirmation: pending_client_confirmation
     active_layers:
     - rh_700_300_mean

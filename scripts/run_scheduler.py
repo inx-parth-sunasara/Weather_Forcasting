@@ -1,0 +1,41 @@
+#!/usr/bin/env python3
+"""Run the autonomous forecast cycle scheduler (--once or --loop)."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT / "src"))
+
+from weather_pipeline.scheduler.runner import SchedulerRunner  # noqa: E402
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Autonomous weather pipeline scheduler.")
+    mode_grp = ap.add_mutually_exclusive_group()
+    mode_grp.add_argument("--once", action="store_true", help="Run one scheduler pass and exit.")
+    mode_grp.add_argument("--loop", action="store_true", help="Poll continuously on poll_interval_min.")
+    ap.add_argument("--profile", choices=["smoke", "demo", "full"], default="smoke")
+    ap.add_argument("--mode", choices=["verify", "full"], default="full")
+    ap.add_argument("--model", type=str, default=None, help="Optional comma-separated model IDs.")
+    ap.add_argument("--cycle", type=str, default=None, help="Optional cycle override (YYYYMMDD_HHz).")
+    ap.add_argument("--dry-run", action="store_true", help="Plan and log without downloading, rendering, or deleting.")
+    ap.add_argument("--no-video", action="store_true", help="Skip MP4 video generation.")
+    args = ap.parse_args()
+
+    models = [m.strip() for m in args.model.split(",") if m.strip()] if args.model else None
+    cycles_override = {m: [args.cycle] for m in (models or [])} if args.cycle and models else None
+
+    runner = SchedulerRunner(project_root=PROJECT_ROOT)
+    if args.loop:
+        runner.run_loop(models=models, profile=args.profile, mode=args.mode, dry_run=args.dry_run, no_video=args.no_video, cycles_override=cycles_override)
+    else:
+        runner.run_once(models=models, profile=args.profile, mode=args.mode, dry_run=args.dry_run, no_video=args.no_video, cycles_override=cycles_override)
+
+
+if __name__ == "__main__":
+    main()

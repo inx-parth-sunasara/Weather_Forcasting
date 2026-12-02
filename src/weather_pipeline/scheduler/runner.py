@@ -1,0 +1,380 @@
+"""Config-driven forecast cycle scheduler delegating rendering/publishing to latest_runner."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+
+import yaml
+
+from ..pipeline.latest_runner import run_latest
+from ..sources.aws_s3 import AWSS3Source
+from ..sources.hafs_adapter import HAFSAdapter
+from .state import JsonLineLogger, SchedulerStateStore, write_heartbeat
+
+
+def _parse_iso(ts: Optional[str]) -> Optional[datetime]:
+    if not ts:
+        return None
+    return datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+
+
+def enumerate_candidate_cycles(
+    model_cfg: Dict[str, Any],
+    now_dt: datetime,
+    lookback_cycles: int = 2,
+) -> List[Tuple[str, datetime]]:
+    """Enumerate recent candidate cycles using ONLY cycle hours defined in models.yaml."""
+    if now_dt.tzinfo is None:
+        now_dt = now_dt.replace(tzinfo=timezone.utc)
+    cycle_hours = sorted(str(c).zfill(2) for c in (model_cfg.get("cycles") or {}).keys())
+    if not cycle_hours:
+        return []
+    offset_min = int(model_cfg.get("availability_offset_min", 0))
+    candidates: List[Tuple[str, datetime]] = []
+    for day_offset in (0, 1, 2):
+        d = (now_dt - timedelta(days=day_offset)).date()
+        for ch in reversed(cycle_hours):
+            cyc_dt = datetime(d.year, d.month, d.day, int(ch), 0, 0, tzinfo=timezone.utc)
+            if cyc_dt <= now_dt:
+                avail_dt = cyc_dt + timedelta(minutes=offset_min)
+                if now_dt >= avail_dt:
+                    candidates.append((f"{d.strftime('%Y%m%d')}_{ch}z", cyc_dt))
+    candidates.sort(key=lambda x: x[1], reverse=True)
+    return candidates[: max(1, int(lookback_cycles))]
+
+
+def get_profile_hours_and_layers(
+    model: str,
+    model_cfg: Dict[str, Any],
+    profile: str,
+    settings_cfg: Dict[str, Any],
+) -> Tuple[List[int], List[str]]:
+    """Resolve forecast hours and layer IDs for a model+profile from config."""
+    prof_cfg = (settings_cfg.get("profiles") or {}).get(profile, {})
+    active = list(model_cfg.get("active_layers") or [])
+    if prof_cfg.get("layers_cap") and active:
+        active = active[: int(prof_cfg["layers_cap"])]
+
+    fsched = model_cfg.get("forecast_hours") or {}
+    start = int(fsched.get("start", 0))
+    end = int(fsched.get("end", 24))
+    step = int(fsched.get("step", 3))
+    hours = list(range(start, end + 1, step))
+
+    if profile == "smoke":
+        active = active[:6]
+        if model == "hrrr":
+            hours = [h for h in [0, 6, 12] if h in hours] or hours[:3]
+        elif model == "gfs":
+            hours = [h for h in [0, 6, 24] if h in hours] or hours[:3]
+        else:
+            hours = hours[:3]
+    elif profile == "demo":
+        hours = [h for h in hours if h <= 24]
+    elif prof_cfg.get("max_hour") is not None:
+        mh = int(prof_cfg["max_hour"])
+        hours = [h for h in hours if h <= mh]
+    return hours, active
+
+
+class SchedulerRunner:
+    """Polls available cycles/hours, calls latest_runner incrementally, and prunes old cycles."""
+
+    def __init__(
+        self,
+        project_root: Path,
+        now_fn: Optional[Callable[[], datetime]] = None,
+        run_latest_fn: Optional[Callable[..., Dict[str, Any]]] = None,
+        idx_checker: Optional[Callable[[str, str, int], bool]] = None,
+        hafs_discoverer: Optional[Callable[[str, datetime], List[Dict[str, Any]]]] = None,
+    ) -> None:
+        self.project_root = Path(project_root)
+        self.now_fn = now_fn or (lambda: datetime.now(timezone.utc))
+        self.run_latest_fn = run_latest_fn or run_latest
+        self.idx_checker = idx_checker
+        self.hafs_discoverer = hafs_discoverer
+
+        self.settings_cfg = yaml.safe_load((self.project_root / "config" / "settings.yaml").read_text(encoding="utf-8")) or {}
+        self.models_cfg = (yaml.safe_load((self.project_root / "config" / "models.yaml").read_text(encoding="utf-8")) or {}).get("models", {})
+        self.sched_cfg = self.settings_cfg.get("scheduler", {})
+
+        state_dir = Path(self.sched_cfg.get("state_dir", "./data/state"))
+        if not state_dir.is_absolute():
+            state_dir = self.project_root / state_dir
+        self.state_store = SchedulerStateStore(state_dir / "scheduler_state.json")
+
+        hb_file = Path(self.sched_cfg.get("heartbeat_file", "./data/state/heartbeat.json"))
+        if not hb_file.is_absolute():
+            hb_file = self.project_root / hb_file
+        self.heartbeat_file = hb_file
+
+    def _default_idx_available(self, model: str, cycle_id: str, hour: int) -> bool:
+        mcfg = self.models_cfg[model]
+        date_s, cyc_z = cycle_id.split("_")
+        cyc_s = cyc_z.rstrip("z").zfill(2)
+        idx_pat = (mcfg.get("file_patterns") or {}).get("index", "")
+        if not idx_pat:
+            return False
+        rel_idx = idx_pat.format(date=date_s, cycle=cyc_s, hour=int(hour))
+        prim = (mcfg.get("sources") or {}).get("primary") or {}
+        if prim.get("type") == "aws_s3":
+            src = AWSS3Source(bucket_name=prim.get("bucket", ""), base_url=prim.get("base_url"), timeout=15)
+            return src.check_availability(rel_idx)
+        return False
+
+    def _discover_hafs(self, model: str, now_dt: datetime) -> List[Dict[str, Any]]:
+        if self.hafs_discoverer is not None:
+            return self.hafs_discoverer(model, now_dt)
+        try:
+            adapter = HAFSAdapter(model=model)
+            return adapter.discover_recent_cycles(hours_back=48) or []
+        except Exception:
+            return []
+
+    def prune_local_cycles(
+        self,
+        model: str,
+        output_root: Path,
+        dry_run: bool = False,
+        now_dt: Optional[datetime] = None,
+    ) -> List[Path]:
+        """Prune old local cycle directories beyond retention_cycles[model], never deleting latest.json target."""
+        ret_map = self.sched_cfg.get("retention_cycles", {})
+        keep_n = int(ret_map.get(model, ret_map.get("default", 4)))
+        model_dir = output_root / model
+        if not model_dir.exists():
+            return []
+        pruned: List[Path] = []
+        for ldir in sorted(p for p in model_dir.iterdir() if p.is_dir()):
+            for rdir in sorted(p for p in ldir.iterdir() if p.is_dir()):
+                for tdir in sorted(p for p in rdir.iterdir() if p.is_dir()):
+                    latest_ptr = tdir / "latest.json"
+                    protected: Optional[str] = None
+                    if latest_ptr.exists():
+                        try:
+                            protected = json.loads(latest_ptr.read_text(encoding="utf-8")).get("run_id")
+                        except Exception:
+                            protected = None
+                    cycles = sorted([d for d in tdir.iterdir() if d.is_dir()], key=lambda d: d.name, reverse=True)
+                    for old_dir in cycles[keep_n:]:
+                        if protected and old_dir.name == protected:
+                            continue
+                        pruned.append(old_dir)
+                        if not dry_run:
+                            shutil.rmtree(old_dir, ignore_errors=True)
+                        JsonLineLogger.emit(
+                            event="retention_would_prune" if dry_run else "retention_pruned",
+                            model=model,
+                            cycle=old_dir.name,
+                            layer=ldir.name,
+                            now_dt=now_dt,
+                            extra={"path": str(old_dir)},
+                        )
+        return pruned
+
+    def run_once(
+        self,
+        models: Optional[Sequence[str]] = None,
+        profile: str = "smoke",
+        mode: str = "full",
+        dry_run: bool = False,
+        no_video: bool = True,
+        cycles_override: Optional[Dict[str, List[str]]] = None,
+    ) -> Dict[str, Any]:
+        now_dt = self.now_fn()
+        if not dry_run:
+            write_heartbeat(self.heartbeat_file, now_dt=now_dt)
+
+        target_models = list(models) if models else list(self.models_cfg.keys())
+        lookback = int(self.sched_cfg.get("cycles_lookback", 2))
+        max_attempts = int(self.sched_cfg.get("retry_max_attempts", 5))
+        backoff_mins = list(self.sched_cfg.get("retry_backoff_min", [1, 2, 5, 10, 20]))
+        out_root = Path(self.settings_cfg.get("storage", {}).get("local_base_path", "./data/output"))
+        if not out_root.is_absolute():
+            out_root = self.project_root / out_root
+
+        summary: Dict[str, Any] = {"ts": now_dt.isoformat(), "models": {}, "pruned": []}
+
+        for model in target_models:
+            mcfg = self.models_cfg.get(model)
+            if not mcfg:
+                continue
+
+            if model in ("hafsa", "hafsb"):
+                storms = self._discover_hafs(model, now_dt)
+                if not storms:
+                    self.state_store.set_model_status(model, "idle", now_dt=now_dt)
+                    JsonLineLogger.emit(event="no_active_storm", model=model, now_dt=now_dt)
+                    summary["models"][model] = {"status": "idle", "reason": "no_active_storm"}
+                    continue
+
+            if cycles_override and model in cycles_override:
+                cand_cycles = [(c, now_dt) for c in cycles_override[model]]
+            else:
+                cand_cycles = enumerate_candidate_cycles(mcfg, now_dt, lookback_cycles=lookback)
+
+            if not cand_cycles:
+                JsonLineLogger.emit(event="no_eligible_cycle", model=model, now_dt=now_dt)
+                summary["models"][model] = {"status": "waiting_offset", "cycles": []}
+                continue
+
+            hours, layer_ids = get_profile_hours_and_layers(model, mcfg, profile, self.settings_cfg)
+            summary["models"][model] = {"cycles": {}}
+
+            for cyc_id, _cyc_dt in cand_cycles:
+                if self.state_store.is_cycle_complete(model, cyc_id):
+                    JsonLineLogger.emit(event="cycle_already_complete_skip", model=model, cycle=cyc_id, now_dt=now_dt)
+                    summary["models"][model]["cycles"][cyc_id] = "skipped_complete"
+                    continue
+
+                done_hours: List[int] = []
+                perm_failed_hours: List[int] = []
+                for h in hours:
+                    # Check which layers still need work for this hour
+                    todo_layers: List[str] = []
+                    for lid in layer_ids:
+                        ent = self.state_store.get_entry(model, cyc_id, h, lid)
+                        if ent["status"] == "published":
+                            continue
+                        if ent["status"] == "failed" or int(ent["attempts"]) >= max_attempts:
+                            continue
+                        nra = _parse_iso(ent.get("next_retry_at"))
+                        if nra is not None and now_dt < nra:
+                            continue
+                        todo_layers.append(lid)
+
+                    if not todo_layers:
+                        all_pub = all(
+                            self.state_store.get_entry(model, cyc_id, h, lid)["status"] == "published"
+                            for lid in layer_ids
+                        )
+                        if all_pub:
+                            done_hours.append(h)
+                        else:
+                            perm_failed_hours.append(h)
+                        continue
+
+                    idx_ok = self.idx_checker(model, cyc_id, h) if self.idx_checker else self._default_idx_available(model, cyc_id, h)
+                    if not idx_ok:
+                        JsonLineLogger.emit(event="hour_not_available", model=model, cycle=cyc_id, hour=h, now_dt=now_dt)
+                        continue
+
+                    if dry_run:
+                        JsonLineLogger.emit(
+                            event="dry_run_would_process_hour",
+                            model=model,
+                            cycle=cyc_id,
+                            hour=h,
+                            now_dt=now_dt,
+                            extra={"layers": todo_layers},
+                        )
+                        continue
+
+                    t0 = time.perf_counter()
+                    try:
+                        self.run_latest_fn(
+                            project_root=self.project_root,
+                            models=[model],
+                            layers=todo_layers,
+                            mode=mode,
+                            profile=profile,
+                            hours_override=[h],
+                            cycle_override=cyc_id,
+                            no_gif=True,
+                            no_video=True,
+                            dry_run=False,
+                        )
+                        dur = time.perf_counter() - t0
+                        for lid in todo_layers:
+                            ent = self.state_store.get_entry(model, cyc_id, h, lid)
+                            self.state_store.set_entry(
+                                model, cyc_id, h, lid, status="published", attempts=int(ent["attempts"]) + 1, now_dt=now_dt
+                            )
+                        done_hours.append(h)
+                        JsonLineLogger.emit(
+                            event="hour_rendered_published",
+                            model=model,
+                            cycle=cyc_id,
+                            hour=h,
+                            duration_s=dur,
+                            now_dt=now_dt,
+                        )
+                    except Exception as exc:
+                        dur = time.perf_counter() - t0
+                        err_s = str(exc)
+                        for lid in todo_layers:
+                            ent = self.state_store.get_entry(model, cyc_id, h, lid)
+                            att = int(ent["attempts"]) + 1
+                            if att >= max_attempts:
+                                self.state_store.set_entry(
+                                    model, cyc_id, h, lid, status="failed", attempts=att, now_dt=now_dt, last_error=err_s
+                                )
+                            else:
+                                wait_m = backoff_mins[min(att - 1, len(backoff_mins) - 1)]
+                                nra_dt = now_dt + timedelta(minutes=int(wait_m))
+                                self.state_store.set_entry(
+                                    model,
+                                    cyc_id,
+                                    h,
+                                    lid,
+                                    status="pending",
+                                    attempts=att,
+                                    now_dt=now_dt,
+                                    last_error=err_s,
+                                    next_retry_at=nra_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                                )
+                        JsonLineLogger.emit(
+                            event="hour_failed",
+                            level="ERROR",
+                            model=model,
+                            cycle=cyc_id,
+                            hour=h,
+                            duration_s=dur,
+                            error=err_s,
+                            now_dt=now_dt,
+                        )
+
+                # Check if cycle is COMPLETE (all hours done or permanently failed, and >=1 done)
+                if not dry_run and done_hours and (len(done_hours) + len(perm_failed_hours) == len(hours)):
+                    t_gif = time.perf_counter()
+                    self.run_latest_fn(
+                        project_root=self.project_root,
+                        models=[model],
+                        layers=layer_ids,
+                        mode=mode,
+                        profile=profile,
+                        hours_override=done_hours,
+                        cycle_override=cyc_id,
+                        no_gif=False,
+                        no_video=no_video,
+                        dry_run=False,
+                    )
+                    self.state_store.mark_cycle_complete(model, cyc_id, now_dt=now_dt)
+                    JsonLineLogger.emit(
+                        event="cycle_complete_published",
+                        model=model,
+                        cycle=cyc_id,
+                        duration_s=time.perf_counter() - t_gif,
+                        now_dt=now_dt,
+                    )
+                    summary["models"][model]["cycles"][cyc_id] = "complete"
+                else:
+                    summary["models"][model]["cycles"][cyc_id] = f"in_progress ({len(done_hours)}/{len(hours)})"
+
+            pruned = self.prune_local_cycles(model, out_root, dry_run=dry_run, now_dt=now_dt)
+            summary["pruned"].extend(str(p) for p in pruned)
+
+        if not dry_run:
+            self.state_store.save()
+        return summary
+
+    def run_loop(self, **kwargs: Any) -> None:
+        poll_s = max(10, int(self.sched_cfg.get("poll_interval_min", 10)) * 60)
+        while True:
+            self.run_once(**kwargs)
+            time.sleep(poll_s)
