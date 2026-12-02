@@ -1,42 +1,213 @@
-"""AWS S3 storage backend for future cloud deployments."""
+"""AWS S3 storage backend for published outputs and optional raw GRIB pre-staging."""
 
 from __future__ import annotations
 
+import mimetypes
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Optional
+from typing import Any, Dict, List, Optional, Sequence
+
 from .base import BaseStorageBackend
 from ..core.exceptions import StorageError
 
+_CONTENT_TYPES = {
+    ".png": "image/png",
+    ".gif": "image/gif",
+    ".mp4": "video/mp4",
+    ".json": "application/json",
+    ".grib2": "application/octet-stream",
+}
+
+
+def guess_content_type(path: Path) -> str:
+    ct = _CONTENT_TYPES.get(path.suffix.lower())
+    if ct:
+        return ct
+    guessed, _ = mimetypes.guess_type(str(path))
+    return guessed or "application/octet-stream"
+
 
 class S3StorageBackend(BaseStorageBackend):
-    """Stores generated outputs into a private or public AWS S3 bucket."""
+    """Stores generated outputs into an AWS S3 (or S3-compatible MinIO) bucket."""
 
-    def __init__(self, bucket_name: str, prefix: str = "", region: str = "us-east-1") -> None:
+    def __init__(
+        self,
+        bucket_name: str,
+        prefix: str = "",
+        region: str = "us-east-1",
+        endpoint_url: Optional[str] = None,
+        upload_workers: int = 4,
+        cache_control_immutable: str = "public, max-age=31536000, immutable",
+        cache_control_pointer: str = "public, max-age=60",
+        s3_client: Optional[Any] = None,
+    ) -> None:
         self.bucket_name = bucket_name
         self.prefix = prefix.strip("/")
         self.region = region
-        self._s3_client: Optional[object] = None
+        self.endpoint_url = endpoint_url.strip() if isinstance(endpoint_url, str) and endpoint_url.strip() else None
+        self.upload_workers = max(1, int(upload_workers))
+        self.cache_control_immutable = cache_control_immutable
+        self.cache_control_pointer = cache_control_pointer
+        self._s3_client: Optional[Any] = s3_client
+        self._transfer_config: Optional[Any] = None
 
-    def _get_client(self):
+    def _get_client(self) -> Any:
         if self._s3_client is None:
             import boto3
-            self._s3_client = boto3.client("s3", region_name=self.region)
+            from botocore.config import Config
+
+            cfg = Config(
+                max_pool_connections=max(10, self.upload_workers * 2),
+                retries={"max_attempts": 5, "mode": "standard"},
+            )
+            kwargs: Dict[str, Any] = {"region_name": self.region, "config": cfg}
+            if self.endpoint_url:
+                kwargs["endpoint_url"] = self.endpoint_url
+            self._s3_client = boto3.client("s3", **kwargs)
         return self._s3_client
 
-    def save_artifact(self, local_source: Path, relative_destination: str) -> str:
-        key = f"{self.prefix}/{relative_destination.lstrip('/')}" if self.prefix else relative_destination.lstrip("/")
+    def _get_transfer_config(self) -> Any:
+        if self._transfer_config is None:
+            try:
+                from boto3.s3.transfer import TransferConfig
+
+                self._transfer_config = TransferConfig(max_concurrency=self.upload_workers)
+            except ImportError:
+                return None
+        return self._transfer_config
+
+    def build_key(self, relative_destination: str, prefix_override: Optional[str] = None) -> str:
+        rel = relative_destination.lstrip("/")
+        pfx = self.prefix if prefix_override is None else prefix_override.strip("/")
+        return f"{pfx}/{rel}" if pfx else rel
+
+    def save_artifact(
+        self,
+        local_source: Path,
+        relative_destination: str,
+        cache_control: Optional[str] = None,
+        content_type: Optional[str] = None,
+        prefix_override: Optional[str] = None,
+    ) -> str:
+        key = self.build_key(relative_destination, prefix_override=prefix_override)
+        extra_args: Dict[str, Any] = {
+            "ContentType": content_type or guess_content_type(local_source),
+        }
+        if cache_control:
+            extra_args["CacheControl"] = cache_control
         try:
             client = self._get_client()
-            client.upload_file(str(local_source), self.bucket_name, key)
+            tcfg = self._get_transfer_config()
+            kwargs: Dict[str, Any] = {"ExtraArgs": extra_args}
+            if tcfg is not None:
+                kwargs["Config"] = tcfg
+            client.upload_file(
+                str(local_source),
+                self.bucket_name,
+                key,
+                **kwargs,
+            )
             return f"s3://{self.bucket_name}/{key}"
         except Exception as e:
             raise StorageError(f"Failed uploading {local_source} to s3://{self.bucket_name}/{key}: {e}") from e
 
+    def publish_run(
+        self,
+        local_output_root: Path,
+        asset_rel_paths: Sequence[str],
+        manifest_rel_path: Optional[str] = None,
+        pointer_rel_paths: Sequence[str] = (),
+    ) -> List[str]:
+        """Upload run artifacts in strict order: assets (immutable) -> manifest (immutable) -> pointers (60s)."""
+        uploaded: List[str] = []
+        assets = [p for p in asset_rel_paths if (local_output_root / p).exists()]
+        if assets:
+            if self.upload_workers > 1 and len(assets) > 1:
+                with ThreadPoolExecutor(max_workers=min(self.upload_workers, len(assets))) as pool:
+                    futs = [
+                        pool.submit(
+                            self.save_artifact,
+                            local_output_root / rel,
+                            rel,
+                            self.cache_control_immutable,
+                        )
+                        for rel in assets
+                    ]
+                    uploaded.extend(f.result() for f in futs)
+            else:
+                for rel in assets:
+                    uploaded.append(
+                        self.save_artifact(local_output_root / rel, rel, cache_control=self.cache_control_immutable)
+                    )
+
+        if manifest_rel_path and (local_output_root / manifest_rel_path).exists():
+            uploaded.append(
+                self.save_artifact(
+                    local_output_root / manifest_rel_path,
+                    manifest_rel_path,
+                    cache_control=self.cache_control_immutable,
+                )
+            )
+
+        for ptr_rel in pointer_rel_paths:
+            if (local_output_root / ptr_rel).exists():
+                uploaded.append(
+                    self.save_artifact(
+                        local_output_root / ptr_rel,
+                        ptr_rel,
+                        cache_control=self.cache_control_pointer,
+                    )
+                )
+        return uploaded
+
+    def stage_raw_files(
+        self,
+        raw_files: Sequence[Path],
+        model: str,
+        run_id: str,
+        raw_prefix: str = "raw",
+    ) -> List[str]:
+        """Upload downloaded GRIB2 slices to s3://<bucket>/<raw_prefix>/<model>/<run_id>/."""
+        staged: List[str] = []
+        for p in raw_files:
+            if p.exists():
+                rel = f"{model}/{run_id}/{p.name}"
+                staged.append(
+                    self.save_artifact(
+                        p,
+                        rel,
+                        cache_control=self.cache_control_immutable,
+                        prefix_override=raw_prefix,
+                    )
+                )
+        return staged
+
     def exists(self, relative_destination: str) -> bool:
-        key = f"{self.prefix}/{relative_destination.lstrip('/')}" if self.prefix else relative_destination.lstrip("/")
+        key = self.build_key(relative_destination)
         try:
             client = self._get_client()
             client.head_object(Bucket=self.bucket_name, Key=key)
             return True
         except Exception:
             return False
+
+
+def build_s3_backend_from_settings(settings_cfg: Dict[str, Any], s3_client: Optional[Any] = None) -> Optional[S3StorageBackend]:
+    """Build S3StorageBackend when storage.backend == 's3'."""
+    st = settings_cfg.get("storage", {})
+    if str(st.get("backend", "local")).lower() != "s3":
+        return None
+    s3_cfg = st.get("s3", {})
+    bucket = str(s3_cfg.get("bucket") or s3_cfg.get("bucket_name") or "").strip()
+    if not bucket:
+        raise StorageError("storage.backend is 's3' but storage.s3.bucket is empty")
+    return S3StorageBackend(
+        bucket_name=bucket,
+        prefix=str(s3_cfg.get("prefix", "")),
+        region=str(s3_cfg.get("region", "us-east-1")),
+        endpoint_url=s3_cfg.get("endpoint_url"),
+        upload_workers=int(s3_cfg.get("upload_workers", 4)),
+        cache_control_immutable=str(s3_cfg.get("cache_control_immutable", "public, max-age=31536000, immutable")),
+        cache_control_pointer=str(s3_cfg.get("cache_control_pointer", "public, max-age=60")),
+        s3_client=s3_client,
+    )

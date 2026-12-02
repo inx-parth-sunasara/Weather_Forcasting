@@ -5228,49 +5228,49 @@ colortables:
       - '#9e0142'
     vmax: 600
   tmp_DSWRF:
-    name: PLACEHOLDER DSWRF (matplotlib inferno)
+    name: PLACEHOLDER DSWRF (matplotlib YlOrRd)
     unit: W/m2
     under: first_colour
     over: last_colour
     stops:
     - - 0
-      - '#000004'
+      - '#ffffcc'
     - - 55
-      - '#08051d'
+      - '#fff8ba'
     - - 110
-      - '#180c3c'
+      - '#fff0a8'
     - - 165
-      - '#2f0a5b'
+      - '#ffe895'
     - - 220
-      - '#450a69'
+      - '#fee084'
     - - 275
-      - '#5c126e'
+      - '#fed572'
     - - 330
-      - '#71196e'
+      - '#fec561'
     - - 385
-      - '#87216b'
+      - '#feb44e'
     - - 440
-      - '#9b2964'
+      - '#fea546'
     - - 495
-      - '#b1325a'
+      - '#fd953f'
     - - 550
-      - '#c43c4e'
+      - '#fd8038'
     - - 605
-      - '#d74b3f'
+      - '#fc6430'
     - - 660
-      - '#e55c30'
+      - '#fb4b29'
     - - 715
-      - '#f1711f'
+      - '#f03523'
     - - 770
-      - '#f8870e'
+      - '#e61f1d'
     - - 825
-      - '#fca108'
+      - '#d6111f'
     - - 880
-      - '#fbba1f'
+      - '#c70723'
     - - 935
-      - '#f6d543'
+      - '#b20026'
     - - 990
-      - '#f1ed71'
+      - '#990026'
     - - 1045
-      - '#fcffa4'
+      - '#800026'
     vmax: 1100

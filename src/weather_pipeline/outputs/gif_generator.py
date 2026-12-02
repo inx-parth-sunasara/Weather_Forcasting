@@ -50,8 +50,14 @@ class GifGenerator:
         dist_thresh = 8.0 if len(table_unique) >= 120 else 2.0
         dist_thresh_sq = float(dist_thresh * dist_thresh)
         all_parts = []
+        cb_parts = []
         for im in sample_images:
             arr = np.asarray(im)
+            ih = arr.shape[0]
+            cb_sub = arr[int(ih * 0.93):int(ih * 0.985), :, :].reshape(-1, 3)
+            cb_not_ext = ~((cb_sub.min(axis=1) >= 248) | (cb_sub.max(axis=1) <= 8))
+            if np.any(cb_not_ext):
+                cb_parts.append(cb_sub[cb_not_ext])
             sub = arr[::2, ::2, :].reshape(-1, 3)
             # Exclude near-white and near-black so mediancut doesn't create a 5-bit bucket collision with reserved
             not_extremes = ~((sub.min(axis=1) >= 248) | (sub.max(axis=1) <= 8))
@@ -67,15 +73,29 @@ class GifGenerator:
                 if len(filtered) > 0:
                     all_parts.append(filtered)
 
+        cb_slots = min(48, effective_ui_count // 3) if cb_parts else 0
+        main_slots = max(1, effective_ui_count - cb_slots)
+        ui_rgbs = []
+        if cb_slots > 0:
+            cb_pixels = np.concatenate(cb_parts, axis=0)
+            cb_im = Image.fromarray(cb_pixels.reshape(1, -1, 3))
+            cb_quant = cb_im.quantize(colors=cb_slots, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+            cb_pal = cb_quant.getpalette()[:cb_slots * 3]
+            ui_rgbs.extend(
+                (cb_pal[i], cb_pal[i+1], cb_pal[i+2])
+                for i in range(0, len(cb_pal), 3)
+                if (cb_pal[i] >> 3, cb_pal[i+1] >> 3, cb_pal[i+2] >> 3) not in reserved_buckets
+            )
+
         all_diff_pixels = np.concatenate(all_parts, axis=0) if all_parts else np.zeros((10, 3), dtype=np.uint8)
         ui_im = Image.fromarray(all_diff_pixels.reshape(1, -1, 3))
-        ui_quant = ui_im.quantize(colors=effective_ui_count, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
-        ui_pal = ui_quant.getpalette()[:effective_ui_count * 3]
-        ui_rgbs = [
+        ui_quant = ui_im.quantize(colors=main_slots, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+        ui_pal = ui_quant.getpalette()[:main_slots * 3]
+        ui_rgbs.extend(
             (ui_pal[i], ui_pal[i+1], ui_pal[i+2])
             for i in range(0, len(ui_pal), 3)
             if (ui_pal[i] >> 3, ui_pal[i+1] >> 3, ui_pal[i+2] >> 3) not in reserved_buckets
-        ]
+        )
 
         full_pal = table_unique + reserved + ui_rgbs
         while len(full_pal) < 256:

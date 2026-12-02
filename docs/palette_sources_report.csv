@@ -1,12 +1,12 @@
 family,source_tier,site_or_lib,source_url,link_check_result,status
-PTYPE,A,pivotal,https://www.pivotalweather.com/model.php,HTTP 405 Not Allowed (urllib); used existing inbox crops gfs__PTYPE_*__pivotal.png,TEMPORARY_COPY
+PTYPE,A,pivotal,https://www.pivotalweather.com/model.php,unverified (HTTP 405 Not Allowed via urllib; used existing inbox crops),TEMPORARY_COPY
 REFC_DBZ,A,tropicaltidbits,https://www.tropicaltidbits.com/analysis/models/,HTTP 200 OK; used data/reference/tidbits_hafs_refc_mslp_bar.png,TEMPORARY_COPY
 PWAT_IN,A,tropicaltidbits,https://www.tropicaltidbits.com/analysis/models/,HTTP 200 OK; used data/reference/inbox/gfs__PWAT_IN__tidbits.png,TEMPORARY_COPY
-QPF_IN,C,matplotlib:YlGnBu,https://matplotlib.org/stable/users/explain/colors/colormaps.html,HTTP 200 OK; browser unavailable for A,PLACEHOLDER
-HEAT_INDEX_F,C,matplotlib:YlOrRd,https://matplotlib.org/stable/users/explain/colors/colormaps.html,HTTP 200 OK; browser unavailable for A (nws_heat page HTTP 200 has 4 hazard tiers only),PLACEHOLDER
-WIND_CHILL_F,C,matplotlib:PuBu_r,https://matplotlib.org/stable/users/explain/colors/colormaps.html,HTTP 200 OK; browser unavailable for A (nws_windchill page HTTP 200 has chart only),PLACEHOLDER
-LIGHTNING,C,matplotlib:plasma,https://matplotlib.org/stable/users/explain/colors/colormaps.html,HTTP 200 OK; browser unavailable for A,PLACEHOLDER
-HAIL,C,matplotlib:magma,https://matplotlib.org/stable/users/explain/colors/colormaps.html,HTTP 200 OK; browser unavailable for A,PLACEHOLDER
-WV_K,C,matplotlib:cividis,https://matplotlib.org/stable/users/explain/colors/colormaps.html,"HTTP 200 OK; ospo_wv returned HTTP 404, browser unavailable for A",PLACEHOLDER
-HGT_500,C,matplotlib:Spectral_r,https://matplotlib.org/stable/users/explain/colors/colormaps.html,HTTP 200 OK; browser unavailable for A,PLACEHOLDER
-DSWRF,C,matplotlib:inferno,https://matplotlib.org/stable/users/explain/colors/colormaps.html,HTTP 200 OK; browser unavailable for A,PLACEHOLDER
+QPF_IN,C,matplotlib:YlGnBu,https://matplotlib.org/stable/users/explain/colors/colormaps.html,HTTP 200 OK; Source B WPC table not fetched; PLACEHOLDER,PLACEHOLDER
+HEAT_INDEX_F,C,matplotlib:YlOrRd,https://matplotlib.org/stable/users/explain/colors/colormaps.html,HTTP 200 OK; nws_heat (weather.gov/safety/heat-index) HTTP 200 has 4 hazard tiers only; PLACEHOLDER,PLACEHOLDER
+WIND_CHILL_F,C,matplotlib:PuBu_r,https://matplotlib.org/stable/users/explain/colors/colormaps.html,HTTP 200 OK; nws_windchill (weather.gov/safety/cold-wind-chill-chart) HTTP 200 has chart only; PLACEHOLDER,PLACEHOLDER
+LIGHTNING,C,matplotlib:plasma,https://matplotlib.org/stable/users/explain/colors/colormaps.html,HTTP 200 OK; PLACEHOLDER,PLACEHOLDER
+HAIL,C,matplotlib:magma,https://matplotlib.org/stable/users/explain/colors/colormaps.html,HTTP 200 OK; PLACEHOLDER,PLACEHOLDER
+WV_K,C,matplotlib:cividis,https://matplotlib.org/stable/users/explain/colors/colormaps.html,"HTTP 200 OK; metpy not installed, ospo_wv HTTP 404 (unverified); PLACEHOLDER",PLACEHOLDER
+HGT_500,C,matplotlib:Spectral_r,https://matplotlib.org/stable/users/explain/colors/colormaps.html,HTTP 200 OK; PLACEHOLDER,PLACEHOLDER
+DSWRF,C,matplotlib:YlOrRd,https://matplotlib.org/stable/users/explain/colors/colormaps.html,HTTP 200 OK; light-start YlOrRd PLACEHOLDER,PLACEHOLDER

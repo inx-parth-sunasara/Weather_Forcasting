@@ -436,7 +436,7 @@ palettes:
     status: PLACEHOLDER
     palette_kind: placeholder
   tmp_DSWRF:
-    source: matplotlib:inferno
+    source: matplotlib:YlOrRd
     source_url: https://matplotlib.org/stable/users/explain/colors/colormaps.html
     reference_file: null
     status: PLACEHOLDER

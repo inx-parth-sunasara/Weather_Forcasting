@@ -40,43 +40,52 @@ PALETTE_TO_FRAME: Dict[str, str] = {
 }
 
 
+from tools.bar_to_colortable import detect_bar_mode_and_strip, sample_boxes_median_5x5
+
+
 def _hex_to_rgb(hx: str) -> np.ndarray:
     h = hx.lstrip("#")
     return np.array([int(h[i : i + 2], 16) for i in (0, 2, 4)], dtype=np.float64)
 
 
-def _sample_source_crop(img_rgb: np.ndarray, site: str, n: int = 15) -> np.ndarray:
-    h, w, _ = img_rgb.shape
-    fracs = np.linspace(0.03, 0.97, n)
-    if site == "weathermodels":
-        xs = (18 + fracs * max(1, w - 36)).astype(int)
-        return np.array([np.median(img_rgb[11:16, max(0, x - 1) : min(w, x + 2)].reshape(-1, 3), axis=0) for x in xs])
-    if site == "pivotal":
-        xs = (2 + fracs * max(1, w - 4)).astype(int)
-        return np.array([np.median(img_rgb[22:27, max(0, x - 1) : min(w, x + 2)].reshape(-1, 3), axis=0) for x in xs])
-    # tidbits vertical (bottom -> top = low -> high)
-    ys = (h - 12 - fracs * max(1, h - 16)).astype(int)
-    return np.array([np.median(img_rgb[max(0, y - 1) : min(h, y + 2), 10:15].reshape(-1, 3), axis=0) for y in ys])
+def _sample_source_and_table(
+    img_rgb: np.ndarray,
+    site: str,
+    stops: List[List],
+    extrap_end_boxes: int = 0,
+    skip_under_white: bool = False,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Sample source crop using exact ingest strip/box geometry, excluding extrapolated end boxes."""
+    ori, _mode, bbox = detect_bar_mode_and_strip(img_rgb, site=site)
+    n_total = len(stops)
+    n_sample = n_total + (1 if skip_under_white else 0)
+    hexes = sample_boxes_median_5x5(img_rgb, ori, bbox, n_sample, skip_under_white=skip_under_white)
+    if extrap_end_boxes > 0 and len(stops) > extrap_end_boxes:
+        hexes = hexes[: len(hexes) - extrap_end_boxes]
+        stops_cmp = stops[: len(stops) - extrap_end_boxes]
+    else:
+        stops_cmp = stops
+    src_rgb = np.array([_hex_to_rgb(h) for h in hexes], dtype=np.float64)
+    tbl_rgb = np.array([_hex_to_rgb(s[1]) for s in stops_cmp], dtype=np.float64)
+    return src_rgb, tbl_rgb
 
 
-def _sample_table(stops: List[List], n: int = 15) -> np.ndarray:
-    fracs = np.linspace(0.03, 0.97, n)
-    idx = np.clip((fracs * len(stops)).astype(int), 0, len(stops) - 1)
-    return np.array([_hex_to_rgb(stops[i][1]) for i in idx])
-
-
-def _sample_rendered_legend(frame_path: Path, n: int = 15) -> Optional[np.ndarray]:
-    if not frame_path.exists():
+def _sample_rendered_legend(frame_path: Path, n_boxes: int) -> Optional[np.ndarray]:
+    if not frame_path.exists() or n_boxes <= 0:
         return None
     im = np.array(Image.open(frame_path).convert("RGB"))
     h, w, _ = im.shape
-    # Horizontal colorbar in MapRenderer.horizontal_bar: [0.08, 0.024, 0.84, 0.020] -> y from top = 1 - 0.044..1 - 0.024
     yc = int(round((1.0 - 0.034) * h))
-    x0 = int(round(0.082 * w))
-    x1 = int(round(0.918 * w))
-    fracs = np.linspace(0.03, 0.97, n)
-    xs = (x0 + fracs * max(1, x1 - x0)).astype(int)
-    return np.array([np.median(im[yc - 2 : yc + 3, x - 1 : x + 2].reshape(-1, 3), axis=0) for x in xs])
+    # Detect actual rendered bar span (excluding white background and outer border)
+    row = im[yc, :, :].astype(np.float64)
+    non_white = np.where((row.min(axis=1) < 250) & (row.max(axis=1) > 10))[0]
+    if len(non_white) >= 20:
+        x0, x1 = int(non_white[0]) + 2, int(non_white[-1]) - 1
+    else:
+        x0, x1 = int(round(0.082 * w)), int(round(0.918 * w))
+    fracs = (np.arange(n_boxes, dtype=np.float64) + 0.5) / float(n_boxes)
+    xs = np.clip((x0 + fracs * max(1, x1 - x0)).astype(int), 0, w - 1)
+    return np.array([np.median(im[yc - 2 : yc + 3, max(0, x - 1) : min(w, x + 2)].reshape(-1, 3), axis=0) for x in xs])
 
 
 def main() -> None:
@@ -92,17 +101,37 @@ def main() -> None:
         entry = ps[pal_name]
         if entry.get("status") != "TEMPORARY_COPY":
             continue
-        bar_file = INBOX_DIR / entry["evidence"]["bar_image"]
-        site = entry.get("site", "weathermodels")
-        src_rgb = _sample_source_crop(np.array(Image.open(bar_file).convert("RGB")), site, n=args.n)
-        tbl_rgb = _sample_table(cts[pal_name]["stops"], n=args.n)
+        ev = entry.get("evidence", {})
+        bar_img = ev.get("bar_image") or (Path(entry["reference_file"]).name if entry.get("reference_file") else None)
+        if not bar_img:
+            continue
+        bar_path = INBOX_DIR / bar_img
+        if not bar_path.exists():
+            bar_path = REPO_ROOT / entry["reference_file"]
+        site = entry.get("site") or entry.get("source", "weathermodels")
+        if site == "tropicaltidbits":
+            site = "tidbits"
+        sc_path = bar_path.with_suffix(".yaml")
+        sc = yaml.safe_load(sc_path.read_text()) if sc_path.exists() else {}
+        extrap = int(sc.get("extrapolated_end_boxes", 0) or 0)
+        skip_w = bool(sc.get("skip_under_white", False))
+
+        stops = cts[pal_name]["stops"]
+        src_rgb, tbl_rgb = _sample_source_and_table(
+            np.array(Image.open(bar_path).convert("RGB")),
+            site=site,
+            stops=stops,
+            extrap_end_boxes=extrap,
+            skip_under_white=skip_w,
+        )
         d1 = np.linalg.norm(src_rgb - tbl_rgb, axis=1)
         s_str = f"{np.mean(d1):5.1f} / {np.max(d1):5.1f}"
 
         rel_frame = PALETTE_TO_FRAME.get(pal_name)
-        leg_rgb = _sample_rendered_legend(REVIEW_DIR / rel_frame, n=args.n) if rel_frame else None
+        leg_rgb = _sample_rendered_legend(REVIEW_DIR / rel_frame, n_boxes=len(stops)) if rel_frame else None
         if leg_rgb is not None:
-            d2 = np.linalg.norm(tbl_rgb - leg_rgb, axis=1)
+            tbl_full = np.array([_hex_to_rgb(s[1]) for s in stops], dtype=np.float64)
+            d2 = np.linalg.norm(tbl_full - leg_rgb, axis=1)
             l_str = f"{np.mean(d2):5.1f} / {np.max(d2):5.1f}"
             flag = "FLAG (>10)" if (np.mean(d1) > 10.0 or np.mean(d2) > 10.0) else "OK"
         else:

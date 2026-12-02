@@ -50,7 +50,12 @@ def detect_bar_mode_and_strip(
         y0, y1, x0, x1 = min(22, h - 1), min(27, h), min(2, w - 1), max(3, w - 2)
         strip = img_rgb[y0:y1, x0:x1, :].mean(axis=0)
     elif site == "tidbits":
-        y0, y1, x0, x1 = min(2, h - 1), max(3, h - 10), min(10, w - 1), min(15, w)
+        hs1 = float(img_rgb[min(10, h - 1):max(11, h - 13), min(10, w - 1):min(15, w), :].astype(np.float64).std(axis=1).mean())
+        hs2 = float(img_rgb[min(10, h - 1):max(11, h - 13), min(18, w - 1):min(23, w), :].astype(np.float64).std(axis=1).mean())
+        if hs1 > 10.0 and hs2 < 5.0:
+            y0, y1, x0, x1 = min(10, h - 1), max(11, h - 13), min(18, w - 1), min(23, w)
+        else:
+            y0, y1, x0, x1 = min(2, h - 1), max(3, h - 10), min(10, w - 1), min(15, w)
         strip = img_rgb[y0:y1, x0:x1, :].mean(axis=1)
     elif orientation == "vertical":
         # Find columns with highest color saturation/variance (exclude white/gray text margin)

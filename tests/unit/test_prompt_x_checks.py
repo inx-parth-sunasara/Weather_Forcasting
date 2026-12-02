@@ -216,13 +216,13 @@ def test_derived_gfs_functions() -> None:
 def test_heat_index_and_wind_chill_nws() -> None:
     from weather_pipeline.processing.derived import heat_index_f, wind_chill_f
 
-    # Heat index: T=90 F, RH=70% -> 105.9 +/- 0.5; T=75 F -> 75.0
-    hi = heat_index_f(np.array([[90.0, 75.0]]), np.array([[70.0, 70.0]]))
+    # Heat index: T=90 F, RH=70% -> 105.9 +/- 0.5; T=75 F -> 75.0 (below_threshold='temperature')
+    hi = heat_index_f(np.array([[90.0, 75.0]]), np.array([[70.0, 70.0]]), below_threshold="temperature")
     assert hi[0, 0] == pytest.approx(105.9, abs=0.5)
     assert hi[0, 1] == pytest.approx(75.0)
 
     # Wind chill: T=0 F, V=15 mph -> -19.4 +/- 0.5; V=2 mph -> 0.0; T=55 F -> 55.0
-    wc = wind_chill_f(np.array([[0.0, 0.0, 55.0]]), np.array([[15.0, 2.0, 15.0]]))
+    wc = wind_chill_f(np.array([[0.0, 0.0, 55.0]]), np.array([[15.0, 2.0, 15.0]]), below_threshold="temperature")
     assert wc[0, 0] == pytest.approx(-19.4, abs=0.5)
     assert wc[0, 1] == pytest.approx(0.0)
     assert wc[0, 2] == pytest.approx(55.0)

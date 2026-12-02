@@ -32,6 +32,7 @@ from ..sources.hafs_adapter import HAFSAdapter
 from ..sources.noaa_nomads import NOAANOMADSSource
 from ..storage.local_storage import LocalStorageBackend
 from ..storage.retention import RetentionManager
+from ..storage.s3_storage import S3StorageBackend, build_s3_backend_from_settings
 from ..visualization.contour_overlay import ContourOverlay
 from ..visualization.fast_renderer import FastTemperatureRenderer
 from ..visualization.hafs_renderer import build_colortable_cmap_norm, open_first_da, render_hafs_frame
@@ -665,6 +666,7 @@ def update_pointers_if_valid(
     gif_names: List[str],
     manifest: Dict[str, Any],
     qc_passed: bool,
+    s3_backend: Optional[S3StorageBackend] = None,
 ) -> bool:
     """Save manifest.json, update runs.json, and atomically advance latest.json only if qc_passed and run_id >= old."""
     single_type_dir = output_root / model / layer_id / region / "single"
@@ -718,6 +720,25 @@ def update_pointers_if_valid(
             region=region,
             output_type="gif",
             expected_frames=len(gif_names),
+        )
+    if s3_backend is not None and qc_passed:
+        base_rel = f"{model}/{layer_id}/{region}"
+        asset_rels = [f"{base_rel}/single/{run_id}/{fn}" for fn in frame_names] + [
+            f"{base_rel}/gif/{run_id}/{gn}" for gn in gif_names
+        ]
+        manifest_rel = f"{base_rel}/single/{run_id}/manifest.json"
+        ptr_rels = [f"{base_rel}/single/runs.json"]
+        if should_advance:
+            ptr_rels.append(f"{base_rel}/single/latest.json")
+        if gif_names:
+            ptr_rels.append(f"{base_rel}/gif/runs.json")
+            if should_advance:
+                ptr_rels.append(f"{base_rel}/gif/latest.json")
+        s3_backend.publish_run(
+            local_output_root=output_root,
+            asset_rel_paths=asset_rels,
+            manifest_rel_path=manifest_rel,
+            pointer_rel_paths=ptr_rels,
         )
     return should_advance
 
@@ -928,15 +949,22 @@ def _render_frame_task(job: Dict[str, Any]) -> Dict[str, Any]:
             prev, _, _, _ = GribReader.read_message(hour_paths[h - win][("APCP", "surface", apcp_total_ftime(h - win))], 1, lat_b, lon_b)
             vals = np.clip((cur - prev) / 25.4, 0.0, None)
     elif kind == "heat_index":
+        from ..processing.derived import heat_index_f
         tk, lats, lons, meta = GribReader.read_message(hour_paths[h][("TMP", "2 m above ground", None)], 1, lat_b, lon_b)
         rh, _, _, _ = GribReader.read_message(hour_paths[h][("RH", "2 m above ground", None)], 1, lat_b, lon_b)
-        vals = compute_nws_heat_index_f(UnitConverter.kelvin_to_fahrenheit(tk), rh)
+        bt = str(lcfg.get("below_threshold", "transparent"))
+        vals = heat_index_f(UnitConverter.kelvin_to_fahrenheit(tk), rh, below_threshold=bt)
+        if bt == "transparent":
+            vals = np.where(np.isfinite(tk) & ~np.isfinite(vals), -999.0, vals)
     elif kind == "wind_chill":
         from ..processing.derived import wind_chill_f
         tk, lats, lons, meta = GribReader.read_message(hour_paths[h][("TMP", "2 m above ground", None)], 1, lat_b, lon_b)
         u, _, _, _ = GribReader.read_message(hour_paths[h][("UGRD", "10 m above ground", None)], 1, lat_b, lon_b)
         v, _, _, _ = GribReader.read_message(hour_paths[h][("VGRD", "10 m above ground", None)], 1, lat_b, lon_b)
-        vals = wind_chill_f(UnitConverter.kelvin_to_fahrenheit(tk), np.hypot(u, v) * 2.23693629)
+        bt = str(lcfg.get("below_threshold", "transparent"))
+        vals = wind_chill_f(UnitConverter.kelvin_to_fahrenheit(tk), np.hypot(u, v) * 2.23693629, below_threshold=bt)
+        if bt == "transparent":
+            vals = np.where(np.isfinite(tk) & ~np.isfinite(vals), -999.0, vals)
     elif kind == "scalar":
         raw, lats, lons, meta = GribReader.read_message(hour_paths[h][(lcfg["var"], lcfg["level"], None)], 1, lat_b, lon_b)
         vals = raw * float(lcfg.get("scale", 1.0)) + float(lcfg.get("offset", 0.0))
@@ -1020,7 +1048,10 @@ def _render_frame_task(job: Dict[str, Any]) -> Dict[str, Any]:
         cbar_ticks=lcfg["cbar_ticks"], cbar_label=lcfg["cbar_label"],
         under_white=bool(lcfg.get("under_white", False)), vector_overlay_im=vec_im,
         show_station_numbers=bool(lcfg.get("show_station_numbers", False)),
-        allow_uniform=(bool(lcfg.get("allow_uniform", False)) or (bool(lcfg.get("allow_uniform_f000", False)) and h == 0)),
+        allow_uniform=(
+            (bool(lcfg.get("sparse", False)) and bool(np.any(np.isfinite(vals) & (vals > 0))))
+            or (bool(lcfg.get("allow_uniform_f000", False)) and h == 0)
+        ),
         grid_proj=meta.get("grid_proj"),
     )
     import resource
@@ -1395,6 +1426,8 @@ def run_latest(
         free_gb = disk.free / (1024 ** 3)
         retention_cfg = (yaml.safe_load((project_root / "config" / "models.yaml").read_text(encoding="utf-8")) or {}).get("retention", {})
         ret_preview = RetentionManager.cleanup_outputs(eff_output_root, retention_cfg, dry_run=True)
+        raw_settings_cfg = yaml.safe_load((project_root / "config" / "settings.yaml").read_text(encoding="utf-8")) or {}
+        s3_backend = build_s3_backend_from_settings(raw_settings_cfg) if (mode == "full" and not dry_run) else None
 
         results: List[Dict[str, Any]] = []
         est_mb_total = 0.0
@@ -1787,6 +1820,7 @@ def run_latest(
                 advanced = update_pointers_if_valid(
                     eff_output_root, model_path, lid, st["region"], st["run_id"],
                     [f.name for f in frames], gif_names, manifest, all_qc_passed,
+                    s3_backend=s3_backend,
                 )
                 status_str = "UPDATED" if advanced else ("QC_FAILED" if not all_qc_passed else "KEPT_NEWER")
             else:

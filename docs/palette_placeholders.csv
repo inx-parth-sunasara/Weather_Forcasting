@@ -6,4 +6,4 @@ LIGHTNING,tmp_LIGHTNING,plasma,flashes/km2/5min,0.01,5.0,PLACEHOLDER,Browser una
 HAIL,tmp_HAIL,magma,in,0.05,4.0,PLACEHOLDER,Browser unavailable to capture Pivotal/Tidbits/Weathermodels bar; no machine-readable standard RGB table fetched
 WV_K,tmp_WV_K,cividis,K,190.0,270.0,PLACEHOLDER,Browser unavailable to capture Pivotal/Tidbits/Weathermodels bar; no machine-readable standard RGB table fetched
 HGT_500,tmp_HGT_500,Spectral_r,dam,480.0,600.0,PLACEHOLDER,Browser unavailable to capture Pivotal/Tidbits/Weathermodels bar; no machine-readable standard RGB table fetched
-DSWRF,tmp_DSWRF,inferno,W/m2,0.0,1100.0,PLACEHOLDER,Browser unavailable to capture Pivotal/Tidbits/Weathermodels bar; no machine-readable standard RGB table fetched
+DSWRF,tmp_DSWRF,YlOrRd,W/m2,0.0,1100.0,PLACEHOLDER,Browser unavailable to capture Pivotal/Tidbits/Weathermodels bar; no machine-readable standard RGB table fetched

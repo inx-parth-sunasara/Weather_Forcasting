@@ -31,6 +31,11 @@ ENV/
 
 # Data, raw GRIBs, caches, and demo outputs (never track large artifacts)
 data/
+data/raw*/
+data/output/
+data/review/
+data/reference/client_code/
+data/reference/COLOR_WEATHER/
 demo/
 demo_murasu/
 showcase/
@@ -47,6 +52,7 @@ logs/
 
 # Cache & local share directories
 .cache/
+.pytest_cache/
 .mplconfig/
 .local-share/
 

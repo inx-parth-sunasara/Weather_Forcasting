@@ -310,7 +310,8 @@ class FastTemperatureRenderer:
             sm = cm.ScalarMappable(norm=norm, cmap=cmap)
             sm.set_array([])
             lut_rgb = np.zeros((len(levels_edges) + 1, 3), dtype=np.uint8)
-            lut_rgb[0] = np.array([255, 255, 255], dtype=np.uint8) if under_white else (np.array(cmap(0.0)[:3]) * 255).astype(np.uint8)
+            under_transparent = bool(under_white or str(temp_ct.get("under", "")).lower() == "transparent")
+            lut_rgb[0] = np.array([255, 255, 255], dtype=np.uint8) if under_transparent else (np.array(cmap(0.0)[:3]) * 255).astype(np.uint8)
             for idx in range(len(levels_edges) - 1):
                 frac = (idx + 0.5) / (len(levels_edges) - 1)
                 lut_rgb[idx + 1] = (np.array(cmap(frac)[:3]) * 255).astype(np.uint8)

@@ -661,7 +661,8 @@ pipeline_layers:
     - 110
     - 120
     cbar_label: "\xB0F"
-    under_white: false
+    below_threshold: transparent
+    under_white: true
     hours:
       gfs:
         start: 0
@@ -680,7 +681,8 @@ pipeline_layers:
     - 40
     - 50
     cbar_label: "\xB0F"
-    under_white: false
+    below_threshold: transparent
+    under_white: true
   refc_mslp:
     kind: refc_mslp
     colortable: hafs_refc
@@ -1146,6 +1148,8 @@ pipeline_layers:
     kind: scalar
     var: REFC
     level: entire atmosphere
+    sparse: true
+    under_white: true
     units_conversion: identity (dBZ)
     palette_family: REFC_DBZ
     colortable: tmp_REFC_DBZ
@@ -1175,7 +1179,8 @@ pipeline_layers:
     var: HAIL
     level: surface
     scale: 39.3701
-    allow_uniform: true
+    sparse: true
+    under_white: true
     units_conversion: m_to_in (* 39.3701)
     palette_family: HAIL
     colortable: tmp_HAIL
@@ -1194,6 +1199,8 @@ pipeline_layers:
     kind: scalar
     var: LTNG
     level: entire atmosphere
+    sparse: true
+    under_white: true
     units_conversion: identity (flashes/km2/5min)
     palette_family: LIGHTNING
     colortable: tmp_LIGHTNING
