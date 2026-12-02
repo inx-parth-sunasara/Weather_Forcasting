@@ -384,6 +384,8 @@ class SchedulerRunner:
                             models_cfg=self.models_cfg, settings_cfg=self.settings_cfg,
                             retention_cfg=retention_cfg, dry_run=False, s3_backend=s3_backend, now_dt=now_dt,
                         )
+                        from ..outputs.demo_viewer import write_demo_viewer
+                        write_demo_viewer(out_root, self.project_root, s3_backend=s3_backend)
                     JsonLineLogger.emit(
                         event="cycle_complete_published",
                         model=model,

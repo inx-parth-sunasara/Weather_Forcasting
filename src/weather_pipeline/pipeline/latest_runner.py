@@ -2038,6 +2038,10 @@ def run_latest(
             for lk in list(layer_states):
                 _maybe_finalize_layer(lk)
 
+        if not dry_run and mode == "full":
+            from ..outputs.demo_viewer import write_demo_viewer
+            write_demo_viewer(eff_output_root, root, s3_backend=s3_backend)
+
         wall_clock_s = time.perf_counter() - t_wall0
         ot1 = os.times()
         cpu_time_s = (ot1.user - ot0.user) + (ot1.system - ot0.system) + (ot1.children_user - ot0.children_user) + (ot1.children_system - ot0.children_system)
