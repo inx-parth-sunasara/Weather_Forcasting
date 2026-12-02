@@ -231,3 +231,26 @@ class DownloadManager:
             queries=queries,
         )
         return paths[(var, level)]
+
+
+def validate_grib_hour(grib_paths: List[Path], min_messages: int = 1) -> None:
+    """Verify downloaded GRIB files for an hour exist, are non-empty, decode, and are not all-NaN."""
+    if not grib_paths:
+        raise ValueError("No GRIB files provided for forecast hour validation")
+    import numpy as np
+    try:
+        import pygrib
+    except ImportError:
+        pygrib = None
+
+    for path in grib_paths:
+        p = Path(path)
+        if not p.exists() or p.stat().st_size <= 0:
+            raise ValueError(f"Missing or empty GRIB file: {p}")
+        if pygrib is not None:
+            with pygrib.open(str(p)) as grbs:
+                msgs = list(grbs)
+                if len(msgs) < min_messages:
+                    raise ValueError(f"GRIB file has {len(msgs)} messages (< {min_messages}): {p}")
+                if not any(bool(np.isfinite(m.values).any()) for m in msgs):
+                    raise ValueError(f"GRIB file contains only NaN values: {p}")

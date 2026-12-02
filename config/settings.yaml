@@ -70,3 +70,13 @@ scheduler:
   download_workers: 4
   aws_download_workers: 12
   nomads_fallback_workers: 2
+
+lifecycle:
+  current_days: 3
+  backfill_cycles: 1
+
+archive:
+  enabled: true
+  backend: "auto" # follows storage.backend (local -> ./data/archive, s3 -> archive/)
+  local_base_path: "./data/archive"
+  include: ["png", "gif", "video", "manifest"]

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import time
 from datetime import datetime, timedelta, timezone
@@ -190,13 +191,32 @@ class SchedulerRunner:
         if not dry_run:
             write_heartbeat(self.heartbeat_file, now_dt=now_dt)
 
-        target_models = list(models) if models else list(self.models_cfg.keys())
-        lookback = int(self.sched_cfg.get("cycles_lookback", 2))
+        target_models = list(models) if models else list(self.sched_cfg.get("models") or self.models_cfg.keys())
+        lc_cfg = self.settings_cfg.get("lifecycle", {})
+        backfill_n = int(os.environ.get("BACKFILL_CYCLES", lc_cfg.get("backfill_cycles", self.sched_cfg.get("cycles_lookback", 2))))
+        lookback = max(1, backfill_n)
         max_attempts = int(self.sched_cfg.get("retry_max_attempts", 5))
         backoff_mins = list(self.sched_cfg.get("retry_backoff_min", [1, 2, 5, 10, 20]))
         out_root = Path(self.settings_cfg.get("storage", {}).get("local_base_path", "./data/output"))
         if not out_root.is_absolute():
             out_root = self.project_root / out_root
+        arch_root = Path(self.settings_cfg.get("archive", {}).get("local_base_path", "./data/archive"))
+        if not arch_root.is_absolute():
+            arch_root = self.project_root / arch_root
+        raw_root = self.project_root / "data" / "raw"
+
+        from ..storage.archive import ArchiveManager, write_model_runs_index
+        from ..storage.s3_storage import build_s3_backend_from_settings
+
+        s3_backend = None if dry_run else build_s3_backend_from_settings(self.settings_cfg)
+        models_doc = yaml.safe_load((self.project_root / "config" / "models.yaml").read_text(encoding="utf-8")) or {}
+        retention_cfg = models_doc.get("retention", {})
+        if not dry_run and mode == "full":
+            ArchiveManager.cleanup_and_archive(
+                output_root=out_root, raw_root=raw_root, archive_root=arch_root,
+                models_cfg=self.models_cfg, settings_cfg=self.settings_cfg,
+                retention_cfg=retention_cfg, dry_run=False, s3_backend=s3_backend, now_dt=now_dt,
+            )
 
         summary: Dict[str, Any] = {"ts": now_dt.isoformat(), "models": {}, "pruned": []}
 
@@ -296,6 +316,8 @@ class SchedulerRunner:
                                 model, cyc_id, h, lid, status="published", attempts=int(ent["attempts"]) + 1, now_dt=now_dt
                             )
                         done_hours.append(h)
+                        if mode == "full":
+                            write_model_runs_index(out_root, model, mcfg, s3_backend=s3_backend, now_dt=now_dt)
                         JsonLineLogger.emit(
                             event="hour_rendered_published",
                             model=model,
@@ -355,6 +377,13 @@ class SchedulerRunner:
                         dry_run=False,
                     )
                     self.state_store.mark_cycle_complete(model, cyc_id, now_dt=now_dt)
+                    if mode == "full":
+                        write_model_runs_index(out_root, model, mcfg, s3_backend=s3_backend, now_dt=now_dt)
+                        ArchiveManager.cleanup_and_archive(
+                            output_root=out_root, raw_root=raw_root, archive_root=arch_root,
+                            models_cfg=self.models_cfg, settings_cfg=self.settings_cfg,
+                            retention_cfg=retention_cfg, dry_run=False, s3_backend=s3_backend, now_dt=now_dt,
+                        )
                     JsonLineLogger.emit(
                         event="cycle_complete_published",
                         model=model,

@@ -1,5 +1,5 @@
 retention:
-  raw_grib_keep_hours: 6
+  raw_grib_keep_hours: 48
   incomplete_run_keep_hours: 24
   default:
     single: 16

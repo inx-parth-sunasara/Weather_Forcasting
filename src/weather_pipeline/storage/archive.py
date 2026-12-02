@@ -1,0 +1,353 @@
+"""Archive, verified retention cleanup, and per-model runs_index.json management."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+
+from ..scheduler.state import JsonLineLogger, utc_now_iso
+
+_INCLUDE_EXTS = {
+    "png": {".png"},
+    "gif": {".gif"},
+    "video": {".mp4", ".webm"},
+    "manifest": {".json"},
+}
+
+
+def _parse_cycle_dt(cycle_id: str) -> Optional[datetime]:
+    try:
+        date_s, cyc_z = cycle_id.split("_")
+        hh = int(cyc_z.rstrip("z"))
+        return datetime.strptime(date_s, "%Y%m%d").replace(hour=hh, tzinfo=timezone.utc)
+    except Exception:
+        return None
+
+
+def _dir_stats(paths: Sequence[Path]) -> Tuple[int, int]:
+    cnt, total = 0, 0
+    for p in paths:
+        if p.is_file():
+            cnt += 1
+            total += p.stat().st_size
+    return cnt, total
+
+
+def write_model_runs_index(
+    output_root: Path,
+    model: str,
+    model_cfg: Dict[str, Any],
+    archived_cycles: Optional[Set[str]] = None,
+    in_progress_cycles: Optional[Dict[str, Dict[str, Any]]] = None,
+    s3_backend: Optional[Any] = None,
+    now_dt: Optional[datetime] = None,
+) -> Path:
+    """Write <output_root>/<model>/runs_index.json newest-first and upload to S3 if configured."""
+    archived_set = archived_cycles or set()
+    in_prog = in_progress_cycles or {}
+    model_dir = output_root / model
+    model_dir.mkdir(parents=True, exist_ok=True)
+
+    active_layers = list(model_cfg.get("active_layers") or [])
+    layer_count = len(active_layers)
+
+    # Scan single/<cycle> across layers
+    cycle_info: Dict[str, Dict[str, Any]] = {}
+    latest_complete: Optional[str] = None
+    for ldir in sorted(p for p in model_dir.iterdir() if p.is_dir()):
+        for rdir in sorted(p for p in ldir.iterdir() if p.is_dir()):
+            sdir = rdir / "single"
+            if not sdir.exists():
+                continue
+            lptr = sdir / "latest.json"
+            if lptr.exists():
+                try:
+                    rid = json.loads(lptr.read_text(encoding="utf-8")).get("run_id")
+                    if rid and (latest_complete is None or rid > latest_complete):
+                        latest_complete = rid
+                except Exception:
+                    pass
+            for cdir in sorted(p for p in sdir.iterdir() if p.is_dir()):
+                cid = cdir.name
+                rec = cycle_info.setdefault(
+                    cid,
+                    {"cycle": cid, "frames_done": 0, "frames_total": 0, "layers_seen": set(), "statuses": set()},
+                )
+                rec["layers_seen"].add(ldir.name)
+                pngs = list(cdir.glob("f*.png"))
+                rec["frames_done"] += len(pngs)
+                mpath = cdir / "manifest.json"
+                if mpath.exists():
+                    try:
+                        mdata = json.loads(mpath.read_text(encoding="utf-8"))
+                        exp = int(mdata.get("expected_frames") or len(mdata.get("frames") or pngs))
+                        rec["frames_total"] += exp
+                        rec["statuses"].add(str(mdata.get("status", "complete")).lower())
+                    except Exception:
+                        rec["frames_total"] += len(pngs)
+                else:
+                    rec["frames_total"] += len(pngs)
+
+    for cid, meta in in_prog.items():
+        rec = cycle_info.setdefault(
+            cid,
+            {"cycle": cid, "frames_done": meta.get("frames_done", 0), "frames_total": meta.get("frames_total", 0), "layers_seen": set(), "statuses": set()},
+        )
+        rec["statuses"].add(meta.get("status", "in_progress"))
+
+    for cid in archived_set:
+        cycle_info.setdefault(
+            cid,
+            {"cycle": cid, "frames_done": 0, "frames_total": 0, "layers_seen": set(), "statuses": {"archived"}},
+        )
+
+    runs_list: List[Dict[str, Any]] = []
+    for cid in sorted(cycle_info.keys(), reverse=True):
+        rec = cycle_info[cid]
+        sts = rec["statuses"]
+        if cid in archived_set and "complete" not in sts and rec["frames_done"] == 0:
+            st_str = "archived"
+        elif "failed" in sts and rec["frames_done"] == 0:
+            st_str = "failed"
+        elif "in_progress" in sts or (rec["frames_total"] > 0 and rec["frames_done"] < rec["frames_total"]):
+            st_str = "in_progress"
+        elif "partial" in sts:
+            st_str = "partial"
+        else:
+            st_str = "complete"
+        runs_list.append(
+            {
+                "cycle": cid,
+                "status": st_str,
+                "frames_done": rec["frames_done"],
+                "frames_total": rec["frames_total"],
+                "layer_count": max(layer_count, len(rec["layers_seen"])),
+                "updated_at": utc_now_iso(now_dt),
+            }
+        )
+
+    payload = {
+        "model": model,
+        "latest_complete": latest_complete,
+        "updated_at": utc_now_iso(now_dt),
+        "runs": runs_list,
+    }
+    out_path = model_dir / "runs_index.json"
+    tmp = model_dir / ".runs_index.json.tmp"
+    tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    os.replace(tmp, out_path)
+
+    if s3_backend is not None:
+        s3_backend.save_artifact(
+            out_path,
+            f"{model}/runs_index.json",
+            cache_control=s3_backend.cache_control_pointer,
+        )
+    return out_path
+
+
+class ArchiveManager:
+    """Archives old cycles with byte/count verification, prunes current set, and cleans raw GRIB cache."""
+
+    @staticmethod
+    def cleanup_and_archive(
+        output_root: Path,
+        raw_root: Path,
+        archive_root: Path,
+        models_cfg: Dict[str, Any],
+        settings_cfg: Dict[str, Any],
+        retention_cfg: Optional[Dict[str, Any]] = None,
+        dry_run: bool = False,
+        s3_backend: Optional[Any] = None,
+        now_dt: Optional[datetime] = None,
+        archive_fn: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        now = now_dt or datetime.now(timezone.utc)
+        if now.tzinfo is None:
+            now = now.replace(tzinfo=timezone.utc)
+
+        lc_cfg = settings_cfg.get("lifecycle", {})
+        arch_cfg = settings_cfg.get("archive", {})
+        arch_enabled = bool(arch_cfg.get("enabled", True))
+        include_types = list(arch_cfg.get("include", ["png", "gif", "video", "manifest"]))
+        allowed_exts: Set[str] = set()
+        for t in include_types:
+            allowed_exts.update(_INCLUDE_EXTS.get(t, set()))
+
+        report: Dict[str, Any] = {"ts": utc_now_iso(now), "dry_run": dry_run, "models": {}, "raw_deleted": []}
+
+        for model, mcfg in models_cfg.items():
+            model_dir = output_root / model
+            if not model_dir.exists():
+                continue
+
+            current_days = int(mcfg.get("lifecycle", {}).get("current_days", lc_cfg.get("current_days", 3)))
+            cycles_per_day = max(1, len((mcfg.get("cycles") or {"00": {}, "06": {}, "12": {}, "18": {}})))
+            keep_n = current_days * cycles_per_day
+            cutoff_dt = now - timedelta(days=current_days)
+
+            # Collect all cycle IDs and protected latest.json targets
+            all_cycles: Set[str] = set()
+            protected: Set[str] = set()
+            for ldir in model_dir.iterdir():
+                if not ldir.is_dir():
+                    continue
+                for rdir in ldir.iterdir():
+                    if not rdir.is_dir():
+                        continue
+                    for tdir in rdir.iterdir():
+                        if not tdir.is_dir():
+                            continue
+                        lptr = tdir / "latest.json"
+                        if lptr.exists():
+                            try:
+                                rid = json.loads(lptr.read_text(encoding="utf-8")).get("run_id")
+                                if rid:
+                                    protected.add(rid)
+                            except Exception:
+                                pass
+                        for cdir in tdir.iterdir():
+                            if cdir.is_dir():
+                                all_cycles.add(cdir.name)
+
+            sorted_cycles = sorted(all_cycles, reverse=True)
+            to_archive: List[str] = []
+            for idx, cid in enumerate(sorted_cycles):
+                if cid in protected:
+                    continue
+                cdt = _parse_cycle_dt(cid)
+                too_old = (cdt is not None and cdt < cutoff_dt)
+                beyond_count = idx >= keep_n
+                if too_old or beyond_count:
+                    to_archive.append(cid)
+
+            archived_ok: Set[str] = set()
+            failed_arch: List[str] = []
+            plan_items: List[Dict[str, Any]] = []
+
+            for cid in to_archive:
+                cdt = _parse_cycle_dt(cid)
+                yyyy = f"{cdt.year:04d}" if cdt else "unknown"
+                mm = f"{cdt.month:02d}" if cdt else "00"
+                dd = f"{cdt.day:02d}" if cdt else "00"
+
+                # Gather all files belonging to cid across model_dir
+                src_files: List[Tuple[Path, Path]] = []
+                cycle_dirs: List[Path] = []
+                for ldir in model_dir.iterdir():
+                    if not ldir.is_dir():
+                        continue
+                    for rdir in ldir.iterdir():
+                        if not rdir.is_dir():
+                            continue
+                        for tdir in rdir.iterdir():
+                            if not tdir.is_dir():
+                                continue
+                            cdir = tdir / cid
+                            if cdir.is_dir():
+                                cycle_dirs.append(cdir)
+                                for f in cdir.rglob("*"):
+                                    if f.is_file() and (not allowed_exts or f.suffix.lower() in allowed_exts):
+                                        rel = f.relative_to(model_dir)
+                                        src_files.append((f, rel))
+
+                cnt, total_bytes = _dir_stats([f for f, _ in src_files])
+                plan_items.append({"cycle": cid, "files": cnt, "bytes": total_bytes})
+
+                if dry_run:
+                    JsonLineLogger.emit(
+                        event="cleanup_would_archive_and_prune",
+                        model=model,
+                        cycle=cid,
+                        now_dt=now,
+                        extra={"files": cnt, "bytes": total_bytes},
+                    )
+                    continue
+
+                try:
+                    if arch_enabled:
+                        if archive_fn is not None:
+                            archive_fn(model, cid, src_files, yyyy, mm, dd)
+                        elif s3_backend is not None:
+                            for src_f, rel in src_files:
+                                s3_backend.save_artifact(
+                                    src_f,
+                                    f"{model}/{yyyy}/{mm}/{dd}/{rel.as_posix()}",
+                                    cache_control=s3_backend.cache_control_immutable,
+                                    prefix_override="archive",
+                                )
+                        else:
+                            dest_base = archive_root / model / yyyy / mm / dd / cid
+                            copied: List[Path] = []
+                            for src_f, rel in src_files:
+                                # rel is <layer>/<region>/<type>/<cid>/<file>
+                                dest_f = dest_base / rel
+                                dest_f.parent.mkdir(parents=True, exist_ok=True)
+                                shutil.copy2(src_f, dest_f)
+                                copied.append(dest_f)
+                            c_cnt, c_bytes = _dir_stats(copied)
+                            if c_cnt != cnt or c_bytes != total_bytes:
+                                raise RuntimeError(f"Archive verify mismatch: src=({cnt},{total_bytes}) dst=({c_cnt},{c_bytes})")
+
+                    # Verified -> remove from current set
+                    for cdir in cycle_dirs:
+                        shutil.rmtree(cdir, ignore_errors=True)
+                    archived_ok.add(cid)
+                    JsonLineLogger.emit(
+                        event="cycle_archived_and_pruned",
+                        model=model,
+                        cycle=cid,
+                        now_dt=now,
+                        extra={"files": cnt, "bytes": total_bytes},
+                    )
+                except Exception as exc:
+                    failed_arch.append(cid)
+                    JsonLineLogger.emit(
+                        event="archive_failed",
+                        level="ERROR",
+                        model=model,
+                        cycle=cid,
+                        error=str(exc),
+                        now_dt=now,
+                    )
+
+            if not dry_run:
+                write_model_runs_index(
+                    output_root=output_root,
+                    model=model,
+                    model_cfg=mcfg,
+                    archived_cycles=archived_ok,
+                    s3_backend=s3_backend,
+                    now_dt=now,
+                )
+
+            report["models"][model] = {
+                "keep_n": keep_n,
+                "protected": sorted(protected),
+                "plan": plan_items,
+                "archived": sorted(archived_ok),
+                "archive_failed": failed_arch,
+            }
+
+        # Raw GRIB cleanup older than raw_grib_keep_hours
+        keep_raw_h = float((retention_cfg or {}).get("raw_grib_keep_hours", 48))
+        raw_cutoff = now.timestamp() - keep_raw_h * 3600.0
+        if raw_root.exists():
+            for p in raw_root.rglob("*"):
+                if "hafs_samples" in p.parts:
+                    continue
+                if p.is_file() and p.suffix in (".grib2", ".grb2", ".idx") and p.stat().st_mtime < raw_cutoff:
+                    report["raw_deleted"].append(str(p))
+                    if not dry_run:
+                        p.unlink(missing_ok=True)
+                    JsonLineLogger.emit(
+                        event="raw_would_delete" if dry_run else "raw_deleted",
+                        now_dt=now,
+                        extra={"path": str(p)},
+                    )
+
+        return report
