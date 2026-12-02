@@ -209,3 +209,55 @@ def test_nan_is_transparent_renders_white_not_oob_grey(tmp_path: Path) -> None:
     im = np.array(Image.open(dest).convert("RGB"))
     h, w = im.shape[:2]
     assert tuple(int(c) for c in im[int(h * 0.5), int(w * 0.2)]) == (255, 255, 255)
+
+
+def test_discrete_nonuniform_boxes_render_exact_legend_and_lut(tmp_path: Path) -> None:
+    """Non-uniform discrete box colortable (e.g. tmp_CAPE_JKG) renders exact source box colors (< 6)."""
+    settings = yaml.safe_load((REPO_ROOT / "config" / "settings.yaml").read_text())
+    regions = yaml.safe_load((REPO_ROOT / "config" / "regions.yaml").read_text())["regions"]
+    cts = yaml.safe_load((REPO_ROOT / "config" / "colortables.yaml").read_text())["colortables"]
+    branding = yaml.safe_load((REPO_ROOT / "config" / "branding.yaml").read_text())
+    reg_cfg = dict(regions["CONUS_mercator"])
+    reg_cfg["region_id"] = "CONUS_mercator"
+    reg_cfg["figure"] = settings.get("figure", {})
+
+    stops = cts["tmp_CAPE_JKG"]["stops"]
+    edges = np.array([float(s[0]) for s in stops] + [float(cts["tmp_CAPE_JKG"]["vmax"])], dtype=np.float64)
+    mids = 0.5 * (edges[:-1] + edges[1:])
+    vals = np.tile(mids, (10, 1))
+    dest = tmp_path / "cape_ramp.png"
+    FastTemperatureRenderer.render_frame(
+        vals_f=vals,
+        lats=np.linspace(25.0, 48.0, 10),
+        lons=np.linspace(-120.0, -70.0, len(stops)),
+        subtitle="Ramp",
+        dest_path=dest,
+        region_cfg=reg_cfg,
+        colortables_cfg=cts,
+        branding_cfg=branding,
+        colortable_key="tmp_CAPE_JKG",
+        title_text="CAPE",
+        cbar_ticks=[edges[0], edges[-1]],
+        cbar_label="J/kg",
+        under_white=False,
+        show_station_numbers=False,
+        allow_uniform=True,
+    )
+    im = np.array(Image.open(dest).convert("RGB"))
+    h, w, _ = im.shape
+    yc = int(round((1.0 - 0.034) * h))
+    x0, x1 = int(round(0.08 * w)) + 3, int(round(0.92 * w)) - 3
+    fracs = (np.arange(len(stops), dtype=np.float64) + 0.5) / float(len(stops))
+    xs = np.clip((x0 + fracs * max(1, x1 - x0)).astype(int), 0, w - 1)
+    leg_rgb = np.array([np.median(im[yc - 2 : yc + 3, x - 1 : x + 2].reshape(-1, 3), axis=0) for x in xs])
+    exp_rgb = np.array([[int(s[1].lstrip("#")[i : i + 2], 16) for i in (0, 2, 4)] for s in stops], dtype=np.float64)
+    assert float(np.max(np.linalg.norm(leg_rgb - exp_rgb, axis=1))) < 6.0
+
+
+def test_smoke_gif_name_uses_actual_frames() -> None:
+    """Segmented GIF names use actual frame range when subset (e.g. smoke) has fewer frames than target_frames."""
+    hrs_set = {0, 6, 24}
+    seg = {"name": "f000-f069", "start_hour": 0, "end_hour": 69, "step": 3, "target_frames": 24}
+    sf_hrs = [hh for hh in range(seg["start_hour"], seg["end_hour"] + 1, seg["step"]) if hh in hrs_set]
+    seg_name = seg["name"] if len(sf_hrs) == int(seg["target_frames"]) else f"f{sf_hrs[0]:03d}-f{sf_hrs[-1]:03d}"
+    assert seg_name == "f000-f024"

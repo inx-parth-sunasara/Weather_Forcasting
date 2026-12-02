@@ -1640,7 +1640,8 @@ def run_latest(
                                 for seg in mcfg["forecast_schedule"]["animation_segments"]:
                                     sf_hrs = [hh for hh in range(seg["start_hour"], seg["end_hour"] + 1, seg["step"]) if hh in hrs_set]
                                     if sf_hrs:
-                                        seg_specs.append((seg["name"], sf_hrs))
+                                        seg_name = seg["name"] if len(sf_hrs) == int(seg.get("target_frames", len(sf_hrs))) else f"f{sf_hrs[0]:03d}-f{sf_hrs[-1]:03d}"
+                                        seg_specs.append((seg_name, sf_hrs))
                             else:
                                 seg_specs.append((f"f{hrs[0]:03d}-f{hrs[-1]:03d}", list(hrs)))
 

@@ -3,6 +3,7 @@ FROM python:3.11-slim
 ENV TZ=UTC \
     MPLBACKEND=Agg \
     PYTHONUNBUFFERED=1 \
+    WEATHER_REQUIRE_REQUESTS=1 \
     PYTHONPATH=/app/src:/app \
     MPLCONFIGDIR=/app/.mplconfig \
     CARTOPY_DATA_DIR=/app/.local-share/cartopy

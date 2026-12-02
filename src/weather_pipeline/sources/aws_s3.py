@@ -29,6 +29,10 @@ class AWSS3Source(BaseDataSource):
 
     def _get_session(self) -> Optional[Any]:
         if self._session is None:
+            import os
+            from ..core.logging import get_logger
+
+            log = get_logger(__name__)
             try:
                 import requests
                 from requests.adapters import HTTPAdapter
@@ -39,7 +43,11 @@ class AWSS3Source(BaseDataSource):
                 sess.mount("http://", adapter)
                 sess.headers.update({"User-Agent": self.user_agent})
                 self._session = sess
+                log.info("%s HTTP transport: requests.Session (pool_maxsize=%d)", self.name, self.pool_maxsize)
             except ImportError:
+                if os.environ.get("WEATHER_REQUIRE_REQUESTS") == "1":
+                    raise RuntimeError("requests is required when WEATHER_REQUIRE_REQUESTS=1")
+                log.warning("%s HTTP transport: urllib.request fallback (requests not installed)", self.name)
                 self._session = False
         return self._session if self._session is not False else None
 

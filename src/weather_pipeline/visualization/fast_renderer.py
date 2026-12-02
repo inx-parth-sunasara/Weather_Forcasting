@@ -305,20 +305,46 @@ class FastTemperatureRenderer:
 
         # Colorbar & LUT setup
         if stops:
-            cmap = get_temperature_cmap(stops)
-            low, high = float(stops[0][0]), float(stops[-1][0])
-            n_bins = max(180, len(stops) - 1) if (high - low) >= 10 else 255
-            levels_edges = np.linspace(low, high, n_bins + 1)
-            norm = mcolors.BoundaryNorm(levels_edges, cmap.N)
-            sm = cm.ScalarMappable(norm=norm, cmap=cmap)
-            sm.set_array([])
-            lut_rgb = np.zeros((len(levels_edges) + 1, 3), dtype=np.uint8)
-            under_transparent = bool(under_white or str(temp_ct.get("under", "")).lower() == "transparent")
-            lut_rgb[0] = np.array([255, 255, 255], dtype=np.uint8) if under_transparent else (np.array(cmap(0.0)[:3]) * 255).astype(np.uint8)
-            for idx in range(len(levels_edges) - 1):
-                frac = (idx + 0.5) / (len(levels_edges) - 1)
-                lut_rgb[idx + 1] = (np.array(cmap(frac)[:3]) * 255).astype(np.uint8)
-            lut_rgb[-1] = (np.array(cmap(1.0)[:3]) * 255).astype(np.uint8)
+            vmax_val = temp_ct.get("vmax")
+            is_discrete_boxes = vmax_val is not None and float(vmax_val) > float(stops[-1][0])
+            if is_discrete_boxes:
+                colors = [str(s[1]) for s in stops]
+                levels_edges = np.array([float(s[0]) for s in stops] + [float(vmax_val)], dtype=np.float64)
+                low, high = float(levels_edges[0]), float(levels_edges[-1])
+                over_hex = temp_ct.get("over", colors[-1])
+                if over_hex == "last_colour":
+                    over_hex = colors[-1]
+                cmap = mcolors.ListedColormap(colors)
+                cmap.set_over(over_hex)
+                under_transparent = bool(under_white or str(temp_ct.get("under", "")).lower() == "transparent")
+                cmap.set_under("#ffffff" if under_transparent else colors[0])
+                norm = mcolors.BoundaryNorm(levels_edges, cmap.N)
+                sm = cm.ScalarMappable(norm=norm, cmap=cmap)
+                sm.set_array([])
+                lut_rgb = np.zeros((len(levels_edges) + 1, 3), dtype=np.uint8)
+                lut_rgb[0] = np.array([255, 255, 255], dtype=np.uint8) if under_transparent else np.array(
+                    [int(colors[0].lstrip("#")[i : i + 2], 16) for i in (0, 2, 4)], dtype=np.uint8
+                )
+                for idx, hc in enumerate(colors):
+                    h_clean = hc.lstrip("#")
+                    lut_rgb[idx + 1] = np.array([int(h_clean[i : i + 2], 16) for i in (0, 2, 4)], dtype=np.uint8)
+                ho = str(over_hex).lstrip("#")
+                lut_rgb[-1] = np.array([int(ho[i : i + 2], 16) for i in (0, 2, 4)], dtype=np.uint8)
+            else:
+                cmap = get_temperature_cmap(stops)
+                low, high = float(stops[0][0]), float(stops[-1][0])
+                n_bins = max(180, len(stops) - 1) if (high - low) >= 10 else 255
+                levels_edges = np.linspace(low, high, n_bins + 1)
+                norm = mcolors.BoundaryNorm(levels_edges, cmap.N)
+                sm = cm.ScalarMappable(norm=norm, cmap=cmap)
+                sm.set_array([])
+                lut_rgb = np.zeros((len(levels_edges) + 1, 3), dtype=np.uint8)
+                under_transparent = bool(under_white or str(temp_ct.get("under", "")).lower() == "transparent")
+                lut_rgb[0] = np.array([255, 255, 255], dtype=np.uint8) if under_transparent else (np.array(cmap(0.0)[:3]) * 255).astype(np.uint8)
+                for idx in range(len(levels_edges) - 1):
+                    frac = (idx + 0.5) / (len(levels_edges) - 1)
+                    lut_rgb[idx + 1] = (np.array(cmap(frac)[:3]) * 255).astype(np.uint8)
+                lut_rgb[-1] = (np.array(cmap(1.0)[:3]) * 255).astype(np.uint8)
         else:
             colors = temp_ct.get("colors", [])
             if "levels" in temp_ct:
