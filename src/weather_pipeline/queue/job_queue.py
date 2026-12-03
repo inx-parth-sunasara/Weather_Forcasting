@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 import os
+import re
 from abc import ABC, abstractmethod
 from collections import deque
 from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+
+
+def sanitize_job_id(raw_id: str) -> str:
+    """Sanitize RQ job ID to contain only letters, digits, underscores, and dashes."""
+    return re.sub(r"[^A-Za-z0-9_-]+", "_", str(raw_id)).strip("_") or "job"
 
 
 @dataclass
@@ -23,6 +29,13 @@ class JobSpec:
     mode: str = "full"
     queue_name: str = "render"
     extra: Dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        raw = self.job_id
+        clean = sanitize_job_id(raw)
+        if clean != raw:
+            self.extra.setdefault("raw_job_id", raw)
+            self.job_id = clean
 
 
 def round_robin_interleave(jobs_by_model: Dict[str, Sequence[JobSpec]]) -> List[JobSpec]:
@@ -114,17 +127,16 @@ class RedisRQQueue(JobQueue):
 
     def enqueue(self, job: JobSpec, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Tuple[JobSpec, Any]:
         q = self._get_q(job.queue_name or "render")
+        jid = sanitize_job_id(job.job_id)
         try:
-            existing = self._rq.job.Job.fetch(job.job_id, connection=self.conn)
+            existing = self._rq.job.Job.fetch(jid, connection=self.conn)
             st = existing.get_status(refresh=True)
-            if st in ("queued", "started", "deferred", "scheduled"):
-                return (job, existing)
-            if st == "finished":
+            if st in ("queued", "started", "deferred", "scheduled", "finished"):
                 return (job, existing)
             existing.delete()
         except Exception:
             pass
-        rq_job = q.enqueue(fn, *args, job_id=job.job_id, result_ttl=3600, failure_ttl=3600, **kwargs)
+        rq_job = q.enqueue(fn, *args, job_id=jid, result_ttl=3600, failure_ttl=3600, **kwargs)
         return (job, rq_job)
 
     def wait_all(

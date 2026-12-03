@@ -23,8 +23,8 @@ RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.l
 
 WORKDIR /app
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY requirements.txt constraints.txt ./
+RUN pip install --no-cache-dir -r requirements.txt -c constraints.txt
 
 # Bake Cartopy Natural Earth shapefiles into world-readable CARTOPY_DATA_DIR
 RUN mkdir -p /app/.local-share/cartopy /app/.mplconfig \

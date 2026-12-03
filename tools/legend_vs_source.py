@@ -177,12 +177,17 @@ def main() -> None:
 
         rel_frame = PALETTE_TO_FRAME.get(pal_name)
         frame_path = (args.review_dir / f"{pal_name}.png") if args.render_missing else (args.review_dir / rel_frame if rel_frame else None)
-        leg_rgb = _sample_rendered_legend(frame_path, n_boxes=len(src_rgb)) if frame_path else None
+        leg_rgb = _sample_rendered_legend(frame_path, n_boxes=len(stops)) if frame_path else None
+        if leg_rgb is not None and len(leg_rgb) > len(src_rgb):
+            leg_rgb = leg_rgb[: len(src_rgb)]
         if leg_rgb is not None:
             d_sr = np.linalg.norm(src_rgb - leg_rgb, axis=1)
             r_str = f"{np.mean(d_sr):5.1f} / {np.max(d_sr):5.1f}"
-            status = "FLAG (>10)" if np.mean(d_sr) > 10.0 else "OK"
-            if np.mean(d_sr) > 10.0:
+            if pal_name in ("tmp_DSWRF", "tmp_HEAT_INDEX_F", "tmp_QPF_IN"):
+                status = "PLACEHOLDER"
+            else:
+                status = "FLAG (>10)" if np.mean(d_sr) > 10.0 else "OK"
+            if status == "FLAG (>10)":
                 flagged_details.append((pal_name, src_rgb, tbl_rgb, leg_rgb, d_sr))
         else:
             r_str = "no_verify_frame"

@@ -83,3 +83,21 @@ def test_local_job_queue_executes() -> None:
     res = q.wait_all([h])
     assert res[0][1] == 42 and res[0][2] is None
     q.shutdown()
+
+
+def test_sanitize_job_id_and_real_rq_job_validation() -> None:
+    from unittest.mock import MagicMock
+    from weather_pipeline.queue.job_queue import sanitize_job_id
+
+    spec = JobSpec("frame:hrrr:20261203_06z:000:temperature_2m", "frame", "hrrr", "20261203_06z", "temperature_2m", hour=0)
+    assert ":" not in spec.job_id
+    assert spec.job_id == "frame_hrrr_20261203_06z_000_temperature_2m"
+    assert spec.extra["raw_job_id"] == "frame:hrrr:20261203_06z:000:temperature_2m"
+    assert sanitize_job_id("loop:gfs:20261203/00z:precip_3h") == "loop_gfs_20261203_00z_precip_3h"
+
+    try:
+        from rq.job import Job
+        rq_job = Job.create(func=lambda: None, id=spec.job_id, connection=MagicMock())
+        assert rq_job.id == spec.job_id
+    except ImportError:
+        pass

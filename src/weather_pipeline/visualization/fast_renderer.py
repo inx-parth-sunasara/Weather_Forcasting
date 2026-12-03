@@ -29,8 +29,11 @@ OVERLAY_CACHE_DIR = PROJECT_ROOT / "data" / "cache" / "overlays"
 
 
 def _find_font(bold: bool = False, size: int = 12) -> ImageFont.FreeTypeFont:
-    mpl_ttf = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
     fname = "DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf"
+    bundled = Path(__file__).resolve().parent / "assets" / "fonts" / fname
+    if bundled.exists():
+        return ImageFont.truetype(str(bundled), size=size)
+    mpl_ttf = Path(matplotlib.get_data_path()) / "fonts" / "ttf"
     fpath = mpl_ttf / fname
     if fpath.exists():
         return ImageFont.truetype(str(fpath), size=size)
