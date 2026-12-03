@@ -205,7 +205,7 @@ class SchedulerRunner:
             write_heartbeat(self.heartbeat_file, now_dt=now_dt)
 
         q_backend = str(os.environ.get("QUEUE_BACKEND") or (self.settings_cfg.get("queue") or {}).get("backend") or "local").strip().lower()
-        if job_queue is not None or q_backend == "redis":
+        if job_queue is not None or q_backend in ("redis", "celery"):
             return self._run_once_via_queue(
                 models=models, profile=profile, mode=mode, dry_run=dry_run,
                 no_video=no_video, cycles_override=cycles_override, job_queue=job_queue, now_dt=now_dt,
