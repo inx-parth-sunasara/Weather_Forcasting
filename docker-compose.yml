@@ -77,7 +77,7 @@ services:
       redis:
         condition: service_healthy
     mem_limit: 1024m
-    command: ["--loop", "--profile", "full", "--mode", "full", "--models", "hrrr,gfs"]
+    command: ["--loop", "--profile", "full", "--mode", "full", "--model", "hrrr,gfs"]
     environment:
       STORAGE_BACKEND: ${STORAGE_BACKEND:-s3}
       S3_BUCKET: ${S3_BUCKET:-weather-local}
@@ -93,6 +93,7 @@ services:
     volumes:
       - raw_cache:/app/data/raw
       - state_data:/app/data/state
+      - output_cache:/app/data/output
 
   worker:
     image: weather-forecasting-pipeline-scheduler:latest
@@ -117,6 +118,7 @@ services:
     volumes:
       - raw_cache:/app/data/raw
       - state_data:/app/data/state
+      - output_cache:/app/data/output
 
   viewer:
     image: nginx:alpine
@@ -132,3 +134,4 @@ volumes:
   minio_data:
   raw_cache:
   state_data:
+  output_cache:
