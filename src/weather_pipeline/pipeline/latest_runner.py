@@ -222,7 +222,7 @@ def get_model_layer_plan(
 ) -> Tuple[List[str], Dict[str, List[int]]]:
     """Return active layer IDs and required hours map per layer from config."""
     mcfg = settings.models[model]
-    skip_statuses = {"DATA_ONLY", "NEED_BAR", "AWAITING_BAR"}
+    skip_statuses = {"DATA_ONLY"}
     if profile == "smoke" and not layers_filter and model in SMOKE_LAYERS:
         active = [lid for lid in SMOKE_LAYERS[model] if lid in pipeline_layers]
     else:
@@ -230,6 +230,7 @@ def get_model_layer_plan(
             lid for lid in mcfg.get("active_layers", [])
             if (not layers_filter or lid in layers_filter)
             and pipeline_layers.get(lid, {}).get("status") not in skip_statuses
+            and pipeline_layers.get(lid, {}).get("colortable") in settings.colortables
         ]
     eff_max = 24 if (profile == "demo" and max_hour is None) else max_hour
     hours_by_layer: Dict[str, List[int]] = {}
@@ -2078,7 +2079,7 @@ def run_latest(
             for lk in list(layer_states):
                 _maybe_finalize_layer(lk)
 
-        if not dry_run and mode == "full":
+        if not dry_run and mode == "full" and settings.app.get("viewer", {}).get("interactive", False):
             from ..outputs.demo_viewer import write_demo_viewer
             write_demo_viewer(eff_output_root, project_root, s3_backend=s3_backend)
 

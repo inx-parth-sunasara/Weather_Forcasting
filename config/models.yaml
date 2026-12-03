@@ -51,6 +51,30 @@ models:
     - wind_chill
     - hgt_500mb
     - dswrf_sfc
+    - temp_850mb
+    - temp_700mb
+    - wind_850mb
+    - wind_700mb
+    - wind_500mb
+    - wind_250mb
+    - vort_850mb_rel
+    - vort_500mb_rel
+    - cape_sfc
+    - cin_sfc
+    - mu_cape
+    - lifted_index
+    - lcl_height
+    - helicity_0_3km
+    - bulk_shear_0_6km
+    - lapse_rate_700_500
+    - thickness_1000_500
+    - snow_depth
+    - precip_type
+    - mslp_change_24h
+    - tropopause_pres
+    - tropopause_theta
+    - temp_adv_700mb
+    - temp_adv_850mb
     sources:
       primary:
         type: aws_s3
@@ -215,6 +239,18 @@ models:
     - lightning
     - heat_index
     - wind_chill
+    - gusts_10m
+    - temp_925mb
+    - temp_850mb
+    - temp_700mb
+    - wind_850mb
+    - wind_700mb
+    - wind_500mb
+    - cape_sfc
+    - snow_depth
+    - cloud_cover_total
+    - ir_sat
+    - smoke_colmd
     sources:
       primary:
         type: aws_s3
