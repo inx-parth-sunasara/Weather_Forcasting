@@ -26,14 +26,18 @@ def _load_yaml(path: Path) -> Dict[str, Any]:
 
 def _redis_stats(settings_cfg: Dict[str, Any]) -> Tuple[str, int, int, int]:
     q_backend = str(os.environ.get("QUEUE_BACKEND") or (settings_cfg.get("queue") or {}).get("backend") or "local").lower()
-    if q_backend != "redis":
+    if q_backend not in ("redis", "celery"):
         return q_backend, 0, 0, 0
     import redis
-    import rq
 
     url = str(os.environ.get("REDIS_URL") or (settings_cfg.get("queue") or {}).get("redis_url") or "redis://redis:6379/0")
     conn = redis.Redis.from_url(url, socket_timeout=3)
     conn.ping()
+    if q_backend == "celery":
+        q_len = sum(int(conn.llen(n)) for n in ("download", "render", "loop"))
+        return f"celery ({url})", q_len, 0, 0
+    import rq
+
     q_len = sum(rq.Queue(n, connection=conn).count for n in ("render", "loop"))
     workers = rq.Worker.all(connection=conn)
     busy = sum(1 for w in workers if w.get_state() == "busy")

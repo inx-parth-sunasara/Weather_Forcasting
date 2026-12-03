@@ -101,3 +101,80 @@ def test_sanitize_job_id_and_real_rq_job_validation() -> None:
         assert rq_job.id == spec.job_id
     except ImportError:
         pass
+
+
+def test_fake_clock_selects_latest_gfs_cycle_and_persists_state(tmp_path: Path) -> None:
+    """At 2026-12-03 06:15 UTC, GFS must select 20261203_00z (not 20261202_06z) and save state immediately."""
+    import json
+    from datetime import datetime, timezone
+    from weather_pipeline.scheduler.runner import SchedulerRunner, enumerate_candidate_cycles
+
+    proj = Path(__file__).resolve().parents[2]
+    (tmp_path / "config").mkdir()
+    for fname in ("models.yaml", "settings.yaml"):
+        (tmp_path / "config" / fname).write_text((proj / "config" / fname).read_text(encoding="utf-8"), encoding="utf-8")
+
+    fake_now = datetime(2026, 12, 3, 6, 15, 0, tzinfo=timezone.utc)
+    runner = SchedulerRunner(
+        project_root=tmp_path,
+        now_fn=lambda: fake_now,
+        idx_checker=lambda m, c, h: True,
+    )
+    cands = enumerate_candidate_cycles(runner.models_cfg["gfs"], fake_now, lookback_cycles=1)
+    assert [c[0] for c in cands] == ["20261203_00z"]
+
+    # Seed stale incomplete 20261202_06z in state_store, then run_once at 06:15 UTC
+    runner.state_store.set_entry("gfs", "20261202_06z", 0, "temperature_2m", status="failed", attempts=1, now_dt=fake_now)
+    runner.state_store.save()
+
+    fq = FakeJobQueue()
+    rep = runner.run_once(models=["gfs"], profile="smoke", mode="verify", job_queue=fq)
+    assert rep["enqueued_frames"] > 0
+    assert all(j.cycle == "20261203_00z" for j in fq.enqueued)
+
+    saved = json.loads((tmp_path / "data" / "state" / "scheduler_state.json").read_text(encoding="utf-8"))
+    assert "20261203_00z" in saved.get("models", {}).get("gfs", {})
+
+
+def test_celery_queue_dispatch_and_wait_all(monkeypatch) -> None:
+    """CeleryQueue dispatches frame/loop jobs to dedicated queues and collects results."""
+    import sys
+    import types
+    from weather_pipeline.queue.job_queue import CeleryQueue, build_job_queue
+
+    fake_redis_mod = types.ModuleType("redis")
+    fake_redis_mod.Redis = types.SimpleNamespace(from_url=lambda url: object())
+    monkeypatch.setitem(sys.modules, "redis", fake_redis_mod)
+
+    class _FakeAsyncResult:
+        def __init__(self, result):
+            self.result = result
+            self.id = "fake-task-1"
+        def ready(self):
+            return True
+        def successful(self):
+            return True
+
+    sent = []
+    class _FakeApp:
+        def send_task(self, name, args=None, kwargs=None, queue=None, task_id=None):
+            sent.append((name, args, kwargs, queue, task_id))
+            return _FakeAsyncResult({"results": [{"status": "PASS"}]})
+
+    cq = CeleryQueue(redis_url="redis://localhost:6379/0", app=_FakeApp())
+    assert cq.backend_name() == "celery"
+    jf = JobSpec("frame:gfs:20261203_00z:000:temperature_2m", "frame", "gfs", "20261203_00z", "temperature_2m", hour=0, queue_name="render")
+    jl = JobSpec("loop:gfs:20261203_00z:temperature_2m", "loop", "gfs", "20261203_00z", "temperature_2m", hours=[0, 3], queue_name="loop")
+    h1 = cq.enqueue(jf, lambda: None, "root", "gfs", "20261203_00z", 0, "temperature_2m")
+    h2 = cq.enqueue(jl, lambda: None, "root", "gfs", "20261203_00z", "temperature_2m", [0, 3])
+    out = cq.wait_all([h1, h2])
+    assert len(out) == 2 and all(exc is None for _, _, exc in out)
+    assert sent[0][0] == "weather_pipeline.execute_frame_job" and sent[0][3] == "render"
+    assert sent[1][0] == "weather_pipeline.execute_loop_job" and sent[1][3] == "loop"
+
+    fake_celery_app_mod = types.ModuleType("weather_pipeline.queue.celery_app")
+    fake_celery_app_mod.celery_app = types.SimpleNamespace(conf=types.SimpleNamespace(broker_url="", result_backend=""))
+    monkeypatch.setitem(sys.modules, "weather_pipeline.queue.celery_app", fake_celery_app_mod)
+    monkeypatch.setenv("QUEUE_BACKEND", "celery")
+    q2 = build_job_queue({"queue": {"backend": "local", "redis_url": "redis://localhost:6379/0"}})
+    assert isinstance(q2, CeleryQueue)

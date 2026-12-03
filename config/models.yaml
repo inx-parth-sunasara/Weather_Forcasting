@@ -246,6 +246,8 @@ models:
     - wind_850mb
     - wind_700mb
     - wind_500mb
+    - wind_300mb
+    - wind_250mb
     - cape_sfc
     - snow_depth
     - cloud_cover_total

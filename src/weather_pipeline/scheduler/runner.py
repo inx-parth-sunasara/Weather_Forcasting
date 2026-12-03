@@ -487,6 +487,9 @@ class SchedulerRunner:
 
         jobs_by_model: Dict[str, List[JobSpec]] = {}
         active_cycles: Dict[Tuple[str, str], Tuple[List[int], List[str]]] = {}
+        layer_pending: Dict[Tuple[str, str, str], int] = {}
+        layer_all_avail: Dict[Tuple[str, str, str], bool] = {}
+        layer_hours: Dict[Tuple[str, str, str], List[int]] = {}
         summary: Dict[str, Any] = {"ts": now_dt.isoformat(), "backend": queue.backend_name(), "models": {}, "pruned": []}
 
         for model in target_models:
@@ -503,16 +506,23 @@ class SchedulerRunner:
                 if self.state_store.is_cycle_complete(model, cyc_id):
                     summary["models"][model]["cycles"][cyc_id] = "skipped_complete"
                     continue
+                self.state_store.set_model_status(model, "running", now_dt=now_dt)
                 hours, layer_ids = get_profile_hours_and_layers(model, mcfg, profile, self.settings_cfg, cycle_id=cyc_id)
                 active_cycles[(model, cyc_id)] = (hours, layer_ids)
-                for h in hours:
-                    avail_fn = self.idx_checker or self._default_idx_available
-                    if not avail_fn(model, cyc_id, h):
-                        continue
+                avail_fn = self.idx_checker or self._default_idx_available
+                avail_hours = [h for h in hours if avail_fn(model, cyc_id, h)]
+                all_avail = len(avail_hours) == len(hours) and len(hours) >= 2
+                for lid in layer_ids:
+                    layer_all_avail[(model, cyc_id, lid)] = all_avail
+                    layer_hours[(model, cyc_id, lid)] = list(hours)
+                    layer_pending[(model, cyc_id, lid)] = 0
+                for h in avail_hours:
                     for lid in layer_ids:
                         ent = self.state_store.get_entry(model, cyc_id, h, lid)
                         if ent["status"] in ("published", "skipped", "failed") or int(ent["attempts"]) >= max_attempts:
                             continue
+                        self.state_store.set_entry(model, cyc_id, h, lid, status="pending", attempts=int(ent["attempts"]), now_dt=now_dt)
+                        layer_pending[(model, cyc_id, lid)] += 1
                         jobs_by_model.setdefault(model, []).append(
                             JobSpec(
                                 job_id=f"frame:{model}:{cyc_id}:{h:03d}:{lid}",
@@ -532,15 +542,58 @@ class SchedulerRunner:
         if dry_run:
             return summary
 
+        from ..queue.tasks import set_local_loop_counter
+
+        backend_name = queue.backend_name()
+        redis_url = str(os.environ.get("REDIS_URL") or (self.settings_cfg.get("queue") or {}).get("redis_url") or "")
+        redis_conn = getattr(queue, "conn", None)
+        if redis_conn is None and backend_name in ("redis", "celery") and redis_url:
+            import redis as _redis_mod
+
+            redis_conn = _redis_mod.Redis.from_url(redis_url)
+
+        loop_meta_by_layer: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
+        for (model, cyc_id, lid), pend_cnt in layer_pending.items():
+            if pend_cnt > 0 and layer_all_avail.get((model, cyc_id, lid)):
+                ckey = f"loop_rem:{model}:{cyc_id}:{lid}"
+                if redis_conn is not None:
+                    redis_conn.set(ckey, pend_cnt, ex=86400)
+                    redis_conn.delete(f"loop_dispatched:{model}:{cyc_id}:{lid}")
+                else:
+                    set_local_loop_counter(ckey, pend_cnt)
+                loop_meta_by_layer[(model, cyc_id, lid)] = {
+                    "counter_key": ckey,
+                    "hours": layer_hours[(model, cyc_id, lid)],
+                    "backend": backend_name,
+                    "redis_url": redis_url,
+                }
+
+        # Persist active cycle + pending entries immediately so run_status.py reflects the current run
+        self.state_store.save()
+
         handles = [
-            queue.enqueue(j, execute_frame_job, str(self.project_root), j.model, j.cycle, j.hour, j.layer, j.profile, j.mode)
+            queue.enqueue(
+                j,
+                execute_frame_job,
+                str(self.project_root),
+                j.model,
+                j.cycle,
+                j.hour,
+                j.layer,
+                j.profile,
+                j.mode,
+                loop_meta_by_layer.get((j.model, j.cycle, j.layer)),
+            )
             for j in interleaved
         ]
+        dispatched_loops: set[Tuple[str, str, str]] = set()
         for job, rep, exc in queue.wait_all(handles):
             ent = self.state_store.get_entry(job.model, job.cycle, int(job.hour), job.layer)
             if exc is not None:
                 self.state_store.set_entry(job.model, job.cycle, int(job.hour), job.layer, status="failed", attempts=int(ent["attempts"]) + 1, now_dt=now_dt, last_error=str(exc))
             else:
+                if isinstance(rep, dict) and rep.get("loop_dispatched"):
+                    dispatched_loops.add((job.model, job.cycle, job.layer))
                 res_list = (rep or {}).get("results") if isinstance(rep, dict) else []
                 rst = str((res_list[0] if res_list else {}).get("status") or "")
                 if rst.startswith("SKIPPED"):
@@ -551,10 +604,12 @@ class SchedulerRunner:
                     self.state_store.set_entry(job.model, job.cycle, int(job.hour), job.layer, status="published", attempts=int(ent["attempts"]) + 1, now_dt=now_dt)
         self.state_store.save()
 
-        # Incremental loop jobs: build GIF + MP4 for any layer whose frames are all published/skipped
+        # Incremental loop jobs: fallback for layers whose frames were already done before this run
         loop_handles = []
         for (model, cyc_id), (hours, layer_ids) in active_cycles.items():
             for lid in layer_ids:
+                if (model, cyc_id, lid) in dispatched_loops:
+                    continue
                 pub_hrs = [
                     h for h in hours
                     if self.state_store.get_entry(model, cyc_id, h, lid)["status"] == "published"
@@ -580,7 +635,7 @@ class SchedulerRunner:
                     )
         if loop_handles:
             queue.wait_all(loop_handles)
-        summary["enqueued_loops"] = len(loop_handles)
+        summary["enqueued_loops"] = len(dispatched_loops) + len(loop_handles)
 
         for (model, cyc_id), (hours, layer_ids) in active_cycles.items():
             if all(

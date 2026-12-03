@@ -170,11 +170,82 @@ class RedisRQQueue(JobQueue):
         return done
 
 
+class CeleryQueue(JobQueue):
+    """Celery + Redis backed JobQueue with dedicated download/render/loop queues."""
+
+    def __init__(
+        self,
+        redis_url: str = "redis://redis:6379/0",
+        default_timeout: int = 900,
+        app: Optional[Any] = None,
+    ) -> None:
+        import redis
+
+        self.redis_url = redis_url
+        self.default_timeout = int(default_timeout)
+        self.conn = redis.Redis.from_url(redis_url)
+        if app is None:
+            from .celery_app import celery_app
+
+            celery_app.conf.broker_url = redis_url
+            celery_app.conf.result_backend = redis_url
+            self.app = celery_app
+        else:
+            self.app = app
+
+    def backend_name(self) -> str:
+        return "celery"
+
+    def enqueue(self, job: JobSpec, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Tuple[JobSpec, Any]:
+        task_name = "weather_pipeline.execute_loop_job" if job.job_type == "loop" else "weather_pipeline.execute_frame_job"
+        qname = job.queue_name or ("loop" if job.job_type == "loop" else "render")
+        async_res = self.app.send_task(
+            task_name,
+            args=list(args),
+            kwargs=dict(kwargs),
+            queue=qname,
+            task_id=sanitize_job_id(job.job_id),
+        )
+        return (job, async_res)
+
+    def wait_all(
+        self,
+        handles: Sequence[Tuple[JobSpec, Any]],
+        timeout_s: Optional[float] = None,
+    ) -> List[Tuple[JobSpec, Any, Optional[BaseException]]]:
+        import time
+
+        t0 = time.monotonic()
+        pending = list(handles)
+        done: List[Tuple[JobSpec, Any, Optional[BaseException]]] = []
+        while pending:
+            next_pending = []
+            for job, async_res in pending:
+                if async_res.ready():
+                    if async_res.successful():
+                        done.append((job, async_res.result, None))
+                    else:
+                        done.append((job, None, RuntimeError(f"Celery task {job.job_id} failed: {async_res.result}")))
+                else:
+                    next_pending.append((job, async_res))
+            if not next_pending:
+                break
+            if timeout_s is not None and (time.monotonic() - t0) > timeout_s:
+                for job, _ in next_pending:
+                    done.append((job, None, TimeoutError(f"Celery task {job.job_id} timed out")))
+                break
+            pending = next_pending
+            time.sleep(0.25)
+        return done
+
+
 def build_job_queue(settings_cfg: Dict[str, Any], max_workers: int = 4) -> JobQueue:
-    """Factory returning LocalJobQueue or RedisRQQueue from settings.yaml + env."""
+    """Factory returning LocalJobQueue, RedisRQQueue, or CeleryQueue from settings.yaml + env."""
     qcfg = settings_cfg.get("queue") or {}
     backend = str(os.environ.get("QUEUE_BACKEND") or qcfg.get("backend") or "local").strip().lower()
+    url = str(os.environ.get("REDIS_URL") or qcfg.get("redis_url") or "redis://redis:6379/0")
     if backend == "redis":
-        url = str(os.environ.get("REDIS_URL") or qcfg.get("redis_url") or "redis://redis:6379/0")
         return RedisRQQueue(redis_url=url)
+    if backend == "celery":
+        return CeleryQueue(redis_url=url)
     return LocalJobQueue(max_workers=max_workers)

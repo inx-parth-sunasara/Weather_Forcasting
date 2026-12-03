@@ -85,5 +85,5 @@ viewer:
   interactive: false
 
 queue:
-  backend: "local" # options: "local", "redis"
+  backend: "local" # options: "local", "redis", "celery"
   redis_url: "redis://redis:6379/0"

@@ -22,6 +22,8 @@ boto3>=1.34.0
 python-dotenv>=1.0.0
 redis>=5.0.0
 rq>=1.16.0
+celery>=5.4.0
+flower>=2.0.1
 
 # Testing and development
 pytest>=8.0.0

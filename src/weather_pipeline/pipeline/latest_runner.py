@@ -684,6 +684,7 @@ def update_pointers_if_valid(
     manifest: Dict[str, Any],
     qc_passed: bool,
     s3_backend: Optional[S3StorageBackend] = None,
+    video_names: Optional[List[str]] = None,
 ) -> bool:
     """Save manifest.json, update runs.json, and atomically advance latest.json only if qc_passed and run_id >= old."""
     single_type_dir = output_root / model / layer_id / region / "single"
@@ -720,6 +721,18 @@ def update_pointers_if_valid(
                 available_frames=gif_names,
                 status="complete",
             )
+        if video_names:
+            vid_type_dir = output_root / model / layer_id / region / "video"
+            LocalStorageBackend.write_latest_pointer(
+                pointer_path=vid_type_dir / "latest.json",
+                model=model,
+                layer=layer_id,
+                region=region,
+                output_type="video",
+                run_id=run_id,
+                available_frames=video_names,
+                status="complete",
+            )
 
     LocalStorageBackend.write_runs_index(
         type_dir=single_type_dir,
@@ -738,11 +751,22 @@ def update_pointers_if_valid(
             output_type="gif",
             expected_frames=len(gif_names),
         )
+    if video_names:
+        LocalStorageBackend.write_runs_index(
+            type_dir=output_root / model / layer_id / region / "video",
+            model=model,
+            layer=layer_id,
+            region=region,
+            output_type="video",
+            expected_frames=len(video_names),
+        )
     if s3_backend is not None and qc_passed:
         base_rel = f"{model}/{layer_id}/{region}"
-        asset_rels = [f"{base_rel}/single/{run_id}/{fn}" for fn in frame_names] + [
-            f"{base_rel}/gif/{run_id}/{gn}" for gn in gif_names
-        ]
+        asset_rels = (
+            [f"{base_rel}/single/{run_id}/{fn}" for fn in frame_names]
+            + [f"{base_rel}/gif/{run_id}/{gn}" for gn in gif_names]
+            + [f"{base_rel}/video/{run_id}/{vn}" for vn in (video_names or [])]
+        )
         manifest_rel = f"{base_rel}/single/{run_id}/manifest.json"
         ptr_rels = [f"{base_rel}/single/runs.json"]
         if should_advance:
@@ -751,6 +775,10 @@ def update_pointers_if_valid(
             ptr_rels.append(f"{base_rel}/gif/runs.json")
             if should_advance:
                 ptr_rels.append(f"{base_rel}/gif/latest.json")
+        if video_names:
+            ptr_rels.append(f"{base_rel}/video/runs.json")
+            if should_advance:
+                ptr_rels.append(f"{base_rel}/video/latest.json")
         s3_backend.publish_run(
             local_output_root=output_root,
             asset_rel_paths=asset_rels,
@@ -1651,6 +1679,8 @@ def run_latest(
                                 hour_dependents.setdefault(dh, set()).add((ctx_key, lid))
                             for q in required_queries_for_layer_hour(model, lid, lcfg, h):
                                 target_h = int(q.pop("__extra_hour", h))
+                                if model == "hrrr" and lcfg.get("hrrr_stream"):
+                                    q["stream"] = str(lcfg["hrrr_stream"])
                                 key = (q["var"], q["level"], q.get("ftime"))
                                 q_by_h.setdefault(target_h, {})[key] = q
 
@@ -1660,6 +1690,8 @@ def run_latest(
                                 hour_dependents.setdefault(dh, set()).add((ctx_key, lid))
                                 for q in required_queries_for_layer_hour(model, lid, lcfg, dh):
                                     target_h = int(q.pop("__extra_hour", dh))
+                                    if model == "hrrr" and lcfg.get("hrrr_stream"):
+                                        q["stream"] = str(lcfg["hrrr_stream"])
                                     key = (q["var"], q["level"], q.get("ftime"))
                                     q_by_h.setdefault(target_h, {})[key] = q
                         else:
@@ -1769,17 +1801,25 @@ def run_latest(
             idx_rel = mcfg_m["file_patterns"]["index"].format(date=d_s, cycle=c_s, hour=hr, storm=st_s)
             qs_list = list(qs_dict.values())
             cache_model = f"{model_name}_{st_s}" if st_s else model_name
-            try:
-                paths_map = dm_inst.download_hour_fields(
-                    model=cache_model, date=d_s, cycle=c_s, forecast_hour=hr,
-                    relative_grib_path=grib_rel, relative_idx_path=idx_rel, queries=qs_list,
-                    allow_missing=True,
-                )
-            except TypeError:
-                paths_map = dm_inst.download_hour_fields(
-                    model=cache_model, date=d_s, cycle=c_s, forecast_hour=hr,
-                    relative_grib_path=grib_rel, relative_idx_path=idx_rel, queries=qs_list,
-                )
+            by_stream: Dict[str, List[Dict[str, Any]]] = {}
+            for q in qs_list:
+                by_stream.setdefault(str(q.get("stream") or ""), []).append(q)
+            paths_map: Dict[Tuple[str, str], Path] = {}
+            for stream_name, sub_qs in by_stream.items():
+                s_grib = grib_rel.replace("wrfsfc", stream_name) if (model_name == "hrrr" and stream_name) else grib_rel
+                s_idx = idx_rel.replace("wrfsfc", stream_name) if (model_name == "hrrr" and stream_name) else idx_rel
+                try:
+                    sub_map = dm_inst.download_hour_fields(
+                        model=cache_model, date=d_s, cycle=c_s, forecast_hour=hr,
+                        relative_grib_path=s_grib, relative_idx_path=s_idx, queries=sub_qs,
+                        allow_missing=True,
+                    )
+                except TypeError:
+                    sub_map = dm_inst.download_hour_fields(
+                        model=cache_model, date=d_s, cycle=c_s, forecast_hour=hr,
+                        relative_grib_path=s_grib, relative_idx_path=s_idx, queries=sub_qs,
+                    )
+                paths_map.update(sub_map)
             res_hr: Dict[Tuple[str, str, Optional[str]], Path] = {}
             for q in qs_list:
                 fname = DownloadManager.build_cache_filename(cache_model, d_s, c_s, hr, q["var"], q["level"], tag=q.get("tag"))
@@ -1831,6 +1871,7 @@ def run_latest(
             gif_or_single_ok = True
             segments_meta: List[Dict[str, Any]] = []
             gif_names: List[str] = []
+            video_names: List[str] = []
             if len(frames) == 1 and not is_partial:
                 gif_or_single_ok = validate_single_frame(frames[0])
             elif not is_partial:
@@ -1840,6 +1881,13 @@ def run_latest(
                     gif_names.append(sr["selected_name"])
                     if not sr["qc_ok"]:
                         gif_or_single_ok = False
+                if not no_video and len(frames) > 1 and frames[0].read_bytes()[:8] == b"\x89PNG\r\n\x1a\n":
+                    from ..outputs.loop_generator import LoopGenerator
+                    vdir = eff_output_root / model_path / lid / st["region"] / "video" / st["run_id"]
+                    v_name = f"{lid}_{frames[0].stem}-{frames[-1].stem}"
+                    v_res = LoopGenerator.create_loops(frames, vdir, layer_name=v_name, formats=["mp4"])
+                    if "mp4" in v_res and "filename" in v_res["mp4"]:
+                        video_names.append(v_res["mp4"]["filename"])
 
             all_qc_passed = gif_or_single_ok and val_ok
             manifest_status = "partial" if is_partial else ("complete" if all_qc_passed else "qc_failed")
@@ -1874,7 +1922,7 @@ def run_latest(
                 advanced = update_pointers_if_valid(
                     eff_output_root, model_path, lid, st["region"], st["run_id"],
                     [f.name for f in frames], gif_names, manifest, all_qc_passed,
-                    s3_backend=s3_backend,
+                    s3_backend=s3_backend, video_names=video_names,
                 )
                 status_str = "UPDATED" if advanced else ("QC_FAILED" if not all_qc_passed else "KEPT_NEWER")
             else:

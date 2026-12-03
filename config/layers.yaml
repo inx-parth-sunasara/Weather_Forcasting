@@ -377,6 +377,7 @@ pipeline_layers:
   wind_300mb:
     kind: upper_wind
     level: 300 mb
+    hrrr_stream: wrfprs
     colortable: wind_upper_pivotal
     title: '{model_display} 300 MB HEIGHT [dam] & WIND [kt]'
     cbar_ticks:
@@ -1054,6 +1055,7 @@ pipeline_layers:
   wind_250mb:
     kind: upper_wind
     level: 250 mb
+    hrrr_stream: wrfprs
     units_conversion: ms_to_kt (* 1.94384)
     palette_family: WIND_UPPER_KT
     colortable: tmp_WIND_UPPER_KT
