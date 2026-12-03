@@ -29,10 +29,16 @@ def enumerate_candidate_cycles(
     now_dt: datetime,
     lookback_cycles: int = 2,
 ) -> List[Tuple[str, datetime]]:
-    """Enumerate recent candidate cycles using ONLY cycle hours defined in models.yaml."""
+    """Enumerate recent candidate cycles using ONLY cycle hours defined in models.yaml (supports hourly)."""
     if now_dt.tzinfo is None:
         now_dt = now_dt.replace(tzinfo=timezone.utc)
-    cycle_hours = sorted(str(c).zfill(2) for c in (model_cfg.get("cycles") or {}).keys())
+    cycles_cfg = model_cfg.get("cycles")
+    if isinstance(cycles_cfg, dict):
+        cycle_hours = sorted(str(c).zfill(2) for c in cycles_cfg.keys())
+    elif isinstance(cycles_cfg, list):
+        cycle_hours = sorted(str(c).zfill(2) for c in cycles_cfg)
+    else:
+        cycle_hours = []
     if not cycle_hours:
         return []
     offset_min = int(model_cfg.get("availability_offset_min", 0))
@@ -54,6 +60,7 @@ def get_profile_hours_and_layers(
     model_cfg: Dict[str, Any],
     profile: str,
     settings_cfg: Dict[str, Any],
+    cycle_id: Optional[str] = None,
 ) -> Tuple[List[int], List[str]]:
     """Resolve forecast hours and layer IDs for a model+profile from config."""
     prof_cfg = (settings_cfg.get("profiles") or {}).get(profile, {})
@@ -61,7 +68,12 @@ def get_profile_hours_and_layers(
     if prof_cfg.get("layers_cap") and active:
         active = active[: int(prof_cfg["layers_cap"])]
 
-    fsched = model_cfg.get("forecast_hours") or {}
+    fsched = dict(model_cfg.get("forecast_hours") or {})
+    by_cyc = model_cfg.get("hours_by_cycle") or {}
+    if cycle_id and by_cyc:
+        ch = str(cycle_id).split("_")[-1].lower().rstrip("z").zfill(2)
+        if ch in by_cyc and isinstance(by_cyc[ch], dict):
+            fsched = dict(by_cyc[ch])
     start = int(fsched.get("start", 0))
     end = int(fsched.get("end", 24))
     step = int(fsched.get("step", 3))
@@ -186,10 +198,18 @@ class SchedulerRunner:
         dry_run: bool = False,
         no_video: bool = True,
         cycles_override: Optional[Dict[str, List[str]]] = None,
+        job_queue: Optional[Any] = None,
     ) -> Dict[str, Any]:
         now_dt = self.now_fn()
         if not dry_run:
             write_heartbeat(self.heartbeat_file, now_dt=now_dt)
+
+        q_backend = str(os.environ.get("QUEUE_BACKEND") or (self.settings_cfg.get("queue") or {}).get("backend") or "local").strip().lower()
+        if job_queue is not None or q_backend == "redis":
+            return self._run_once_via_queue(
+                models=models, profile=profile, mode=mode, dry_run=dry_run,
+                no_video=no_video, cycles_override=cycles_override, job_queue=job_queue, now_dt=now_dt,
+            )
 
         target_models = list(models) if models else list(self.sched_cfg.get("models") or self.models_cfg.keys())
         lc_cfg = self.settings_cfg.get("lifecycle", {})
@@ -422,6 +442,156 @@ class SchedulerRunner:
 
         if not dry_run:
             self.state_store.save()
+        return summary
+
+    def _run_once_via_queue(
+        self,
+        models: Optional[Sequence[str]] = None,
+        profile: str = "full",
+        mode: str = "full",
+        dry_run: bool = False,
+        no_video: bool = False,
+        cycles_override: Optional[Dict[str, List[str]]] = None,
+        job_queue: Optional[Any] = None,
+        now_dt: Optional[datetime] = None,
+    ) -> Dict[str, Any]:
+        """Frame-level round-robin planner + incremental per-layer loop dispatch via JobQueue."""
+        from ..queue.job_queue import JobSpec, build_job_queue, round_robin_interleave
+        from ..queue.tasks import execute_frame_job, execute_loop_job
+        from ..storage.archive import ArchiveManager, write_model_runs_index
+        from ..storage.s3_storage import build_s3_backend_from_settings
+
+        now_dt = now_dt or self.now_fn()
+        queue = job_queue or build_job_queue(self.settings_cfg)
+        target_models = list(models) if models else list(self.sched_cfg.get("models") or self.models_cfg.keys())
+        lc_cfg = self.settings_cfg.get("lifecycle", {})
+        lookback = max(1, int(os.environ.get("BACKFILL_CYCLES", lc_cfg.get("backfill_cycles", 1))))
+        max_attempts = int(self.sched_cfg.get("retry_max_attempts", 5))
+
+        out_root = Path(self.settings_cfg.get("storage", {}).get("local_base_path", "./data/output"))
+        if not out_root.is_absolute():
+            out_root = self.project_root / out_root
+        arch_root = Path(self.settings_cfg.get("archive", {}).get("local_base_path", "./data/archive"))
+        if not arch_root.is_absolute():
+            arch_root = self.project_root / arch_root
+        raw_root = self.project_root / "data" / "raw"
+        s3_backend = None if dry_run else build_s3_backend_from_settings(self.settings_cfg)
+        models_doc = yaml.safe_load((self.project_root / "config" / "models.yaml").read_text(encoding="utf-8")) or {}
+        retention_cfg = models_doc.get("retention", {})
+        if not dry_run and mode == "full":
+            ArchiveManager.cleanup_and_archive(
+                output_root=out_root, raw_root=raw_root, archive_root=arch_root,
+                models_cfg=self.models_cfg, settings_cfg=self.settings_cfg,
+                retention_cfg=retention_cfg, dry_run=False, s3_backend=s3_backend, now_dt=now_dt,
+            )
+
+        jobs_by_model: Dict[str, List[JobSpec]] = {}
+        active_cycles: Dict[Tuple[str, str], Tuple[List[int], List[str]]] = {}
+        summary: Dict[str, Any] = {"ts": now_dt.isoformat(), "backend": queue.backend_name(), "models": {}, "pruned": []}
+
+        for model in target_models:
+            mcfg = self.models_cfg.get(model)
+            if not mcfg:
+                continue
+            if model in ("hafsa", "hafsb") and not self._discover_hafs(model, now_dt):
+                self.state_store.set_model_status(model, "idle", now_dt=now_dt)
+                summary["models"][model] = {"status": "idle", "reason": "no_active_storm"}
+                continue
+            cand_cycles = [(c, now_dt) for c in cycles_override[model]] if (cycles_override and model in cycles_override) else enumerate_candidate_cycles(mcfg, now_dt, lookback_cycles=lookback)
+            summary["models"][model] = {"cycles": {}}
+            for cyc_id, _ in cand_cycles:
+                if self.state_store.is_cycle_complete(model, cyc_id):
+                    summary["models"][model]["cycles"][cyc_id] = "skipped_complete"
+                    continue
+                hours, layer_ids = get_profile_hours_and_layers(model, mcfg, profile, self.settings_cfg, cycle_id=cyc_id)
+                active_cycles[(model, cyc_id)] = (hours, layer_ids)
+                for h in hours:
+                    avail_fn = self.idx_checker or self._default_idx_available
+                    if not avail_fn(model, cyc_id, h):
+                        continue
+                    for lid in layer_ids:
+                        ent = self.state_store.get_entry(model, cyc_id, h, lid)
+                        if ent["status"] in ("published", "skipped", "failed") or int(ent["attempts"]) >= max_attempts:
+                            continue
+                        jobs_by_model.setdefault(model, []).append(
+                            JobSpec(
+                                job_id=f"frame:{model}:{cyc_id}:{h:03d}:{lid}",
+                                job_type="frame",
+                                model=model,
+                                cycle=cyc_id,
+                                hour=h,
+                                layer=lid,
+                                profile=profile,
+                                mode=mode,
+                                queue_name="render",
+                            )
+                        )
+
+        interleaved = round_robin_interleave(jobs_by_model)
+        summary["enqueued_frames"] = len(interleaved)
+        if dry_run:
+            return summary
+
+        handles = [
+            queue.enqueue(j, execute_frame_job, str(self.project_root), j.model, j.cycle, j.hour, j.layer, j.profile, j.mode)
+            for j in interleaved
+        ]
+        for job, rep, exc in queue.wait_all(handles):
+            ent = self.state_store.get_entry(job.model, job.cycle, int(job.hour), job.layer)
+            if exc is not None:
+                self.state_store.set_entry(job.model, job.cycle, int(job.hour), job.layer, status="failed", attempts=int(ent["attempts"]) + 1, now_dt=now_dt, last_error=str(exc))
+            else:
+                res_list = (rep or {}).get("results") if isinstance(rep, dict) else []
+                rst = str((res_list[0] if res_list else {}).get("status") or "")
+                if rst.startswith("SKIPPED"):
+                    self.state_store.set_entry(job.model, job.cycle, int(job.hour), job.layer, status="skipped", attempts=int(ent["attempts"]), now_dt=now_dt, last_error=str((res_list[0] if res_list else {}).get("reason") or "skipped"))
+                elif rst == "FAILED":
+                    self.state_store.set_entry(job.model, job.cycle, int(job.hour), job.layer, status="failed", attempts=int(ent["attempts"]) + 1, now_dt=now_dt, last_error=str((res_list[0] if res_list else {}).get("reason") or "FAILED"))
+                else:
+                    self.state_store.set_entry(job.model, job.cycle, int(job.hour), job.layer, status="published", attempts=int(ent["attempts"]) + 1, now_dt=now_dt)
+        self.state_store.save()
+
+        # Incremental loop jobs: build GIF + MP4 for any layer whose frames are all published/skipped
+        loop_handles = []
+        for (model, cyc_id), (hours, layer_ids) in active_cycles.items():
+            for lid in layer_ids:
+                pub_hrs = [
+                    h for h in hours
+                    if self.state_store.get_entry(model, cyc_id, h, lid)["status"] == "published"
+                ]
+                done_or_skip = all(
+                    self.state_store.get_entry(model, cyc_id, h, lid)["status"] in ("published", "skipped", "failed")
+                    for h in hours
+                )
+                if done_or_skip and len(pub_hrs) >= 2:
+                    lj = JobSpec(
+                        job_id=f"loop:{model}:{cyc_id}:{lid}",
+                        job_type="loop",
+                        model=model,
+                        cycle=cyc_id,
+                        layer=lid,
+                        hours=pub_hrs,
+                        profile=profile,
+                        mode=mode,
+                        queue_name="loop",
+                    )
+                    loop_handles.append(
+                        queue.enqueue(lj, execute_loop_job, str(self.project_root), model, cyc_id, lid, pub_hrs, profile, mode)
+                    )
+        if loop_handles:
+            queue.wait_all(loop_handles)
+        summary["enqueued_loops"] = len(loop_handles)
+
+        for (model, cyc_id), (hours, layer_ids) in active_cycles.items():
+            if all(
+                self.state_store.get_entry(model, cyc_id, h, lid)["status"] in ("published", "skipped", "failed")
+                for h in hours for lid in layer_ids
+            ):
+                self.state_store.mark_cycle_complete(model, cyc_id, now_dt=now_dt)
+                summary["models"][model]["cycles"][cyc_id] = "complete"
+            if mode == "full":
+                write_model_runs_index(out_root, model, self.models_cfg[model], s3_backend=s3_backend, now_dt=now_dt)
+        self.state_store.save()
         return summary
 
     def run_loop(self, **kwargs: Any) -> None:

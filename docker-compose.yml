@@ -23,7 +23,7 @@ services:
       S3_BUCKET: ${S3_BUCKET:-weather-local}
     volumes:
       - ./deploy/s3_lifecycle.json:/app/deploy/s3_lifecycle.json:ro
-    entrypoint: [ "python", "-c" ]
+    entrypoint: ["python", "-c"]
     command:
       - |
         import json, os, time, urllib.request, boto3
@@ -59,13 +59,25 @@ services:
         except Exception as exc:
             print("Bucket + anonymous read ready; lifecycle note:", exc)
 
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
   scheduler:
     build: .
     depends_on:
       minio-init:
         condition: service_completed_successfully
-    mem_limit: 3200m
-    command: [ "--loop", "--profile", "full", "--mode", "full", "--models", "hrrr,gfs" ]
+      redis:
+        condition: service_healthy
+    mem_limit: 1024m
+    command: ["--loop", "--profile", "full", "--mode", "full", "--models", "hrrr,gfs"]
     environment:
       STORAGE_BACKEND: ${STORAGE_BACKEND:-s3}
       S3_BUCKET: ${S3_BUCKET:-weather-local}
@@ -74,11 +86,33 @@ services:
       AWS_ENDPOINT_URL: ${AWS_ENDPOINT_URL:-http://minio:9000}
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-minioadmin}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-minioadmin}
+      QUEUE_BACKEND: ${QUEUE_BACKEND:-redis}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       BACKFILL_CYCLES: "1"
-      WEATHER_MAX_WORKERS: "2"
-      WEATHER_GIF_WORKERS: "1"
-      WEATHER_LOOP_WORKERS: "1"
-      WEATHER_MAX_MEMORY_MB: "2800"
+      TZ: UTC
+    volumes:
+      - raw_cache:/app/data/raw
+      - state_data:/app/data/state
+
+  worker:
+    image: weather-forecasting-pipeline-scheduler:latest
+    depends_on:
+      minio-init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    mem_limit: 1200m
+    entrypoint: ["rq", "worker", "render", "loop", "--url", "redis://redis:6379/0"]
+    environment:
+      STORAGE_BACKEND: ${STORAGE_BACKEND:-s3}
+      S3_BUCKET: ${S3_BUCKET:-weather-local}
+      S3_PREFIX: ${S3_PREFIX:-weather-output}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      AWS_ENDPOINT_URL: ${AWS_ENDPOINT_URL:-http://minio:9000}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-minioadmin}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-minioadmin}
+      QUEUE_BACKEND: redis
+      REDIS_URL: redis://redis:6379/0
       TZ: UTC
     volumes:
       - raw_cache:/app/data/raw

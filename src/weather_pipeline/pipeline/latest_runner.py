@@ -1382,6 +1382,7 @@ def run_latest(
     hours_override: Optional[List[int]] = None,
     no_gif: bool = False,
     no_video: bool = False,
+    skip_lock: bool = False,
 ) -> Dict[str, Any]:
     """Execute --plan, dry-run, verify mode, or full latest-cycle parallel pipeline."""
     if plan_only:
@@ -1411,13 +1412,15 @@ def run_latest(
     update_pointers = (mode == "full")
     eff_max_hour = max_hour if mode == "verify" else None
 
-    lock_path = project_root / "data" / "cache" / ".run_latest.lock"
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    lock_fh = lock_path.open("w")
-    try:
-        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError as e:
-        raise RuntimeError(f"Another run_latest.py instance is already running ({lock_path})") from e
+    lock_fh = None
+    if not skip_lock:
+        lock_path = project_root / "data" / "cache" / ".run_latest.lock"
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        lock_fh = lock_path.open("w")
+        try:
+            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as e:
+            raise RuntimeError(f"Another run_latest.py instance is already running ({lock_path})") from e
 
     try:
         settings = load_config(project_root / "config")
@@ -2106,5 +2109,6 @@ def run_latest(
             "results": results,
         }
     finally:
-        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
-        lock_fh.close()
+        if lock_fh is not None:
+            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
+            lock_fh.close()
