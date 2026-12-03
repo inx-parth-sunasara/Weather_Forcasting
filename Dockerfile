@@ -8,7 +8,8 @@ ENV TZ=UTC \
     MPLCONFIGDIR=/app/.mplconfig \
     CARTOPY_DATA_DIR=/app/.local-share/cartopy
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources && \
+    apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     libeccodes-dev \
     libgeos-dev \
@@ -25,10 +26,13 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Bake Cartopy Natural Earth shapefiles at build time
+# Bake Cartopy Natural Earth shapefiles into world-readable CARTOPY_DATA_DIR
 RUN mkdir -p /app/.local-share/cartopy /app/.mplconfig \
-    && python -c "import cartopy.io.shapereader as s; [s.natural_earth(resolution=r, category=c, name=n) for r in ('110m','50m') for c,n in (('physical','coastline'),('physical','lakes'),('cultural','admin_0_countries'),('cultural','admin_1_states_provinces_lines'))]"
+    && python -c "import cartopy, cartopy.io.shapereader as s; cartopy.config['data_dir']='/app/.local-share/cartopy'; [s.natural_earth(resolution=r, category=c, name=n) for r,c,n in (('10m','physical','lakes'),('110m','physical','coastline'),('110m','physical','lakes'),('110m','cultural','admin_0_countries'),('110m','cultural','admin_1_states_provinces_lines'),('50m','physical','coastline'),('50m','physical','lakes'),('50m','cultural','admin_0_countries'),('50m','cultural','admin_1_states_provinces_lines'))]" \
+    && chmod -R a+rX /app/.local-share/cartopy
 
+COPY data/shapefiles/ ./data/shapefiles/
+RUN chmod -R a+rX /app/data/shapefiles
 COPY config/ ./config/
 COPY src/ ./src/
 COPY scripts/ ./scripts/

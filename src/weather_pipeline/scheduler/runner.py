@@ -297,7 +297,7 @@ class SchedulerRunner:
 
                     t0 = time.perf_counter()
                     try:
-                        self.run_latest_fn(
+                        rep = self.run_latest_fn(
                             project_root=self.project_root,
                             models=[model],
                             layers=todo_layers,
@@ -307,14 +307,33 @@ class SchedulerRunner:
                             cycle_override=cyc_id,
                             no_gif=True,
                             no_video=True,
+                            progressive=True,
                             dry_run=False,
                         )
+                        res_list = (rep or {}).get("results") if isinstance(rep, dict) else None
+                        if isinstance(res_list, list) and (not res_list or all(r.get("status") == "FAILED" for r in res_list)):
+                            reasons = "; ".join(str(r.get("reason") or "FAILED") for r in res_list) or "no results"
+                            raise RuntimeError(f"All layers failed for {model} {cyc_id} f{h:03d}: {reasons}")
                         dur = time.perf_counter() - t0
+                        status_by_lid = {r.get("layer"): r for r in (res_list or []) if isinstance(r, dict)}
                         for lid in todo_layers:
                             ent = self.state_store.get_entry(model, cyc_id, h, lid)
-                            self.state_store.set_entry(
-                                model, cyc_id, h, lid, status="published", attempts=int(ent["attempts"]) + 1, now_dt=now_dt
-                            )
+                            rinfo = status_by_lid.get(lid) or {}
+                            rst = str(rinfo.get("status") or "")
+                            if rst.startswith("SKIPPED"):
+                                self.state_store.set_entry(
+                                    model, cyc_id, h, lid, status="skipped", attempts=int(ent["attempts"]), now_dt=now_dt,
+                                    last_error=str(rinfo.get("reason") or "skipped"),
+                                )
+                            elif rst == "FAILED":
+                                self.state_store.set_entry(
+                                    model, cyc_id, h, lid, status="failed", attempts=int(ent["attempts"]) + 1, now_dt=now_dt,
+                                    last_error=str(rinfo.get("reason") or "FAILED"),
+                                )
+                            else:
+                                self.state_store.set_entry(
+                                    model, cyc_id, h, lid, status="published", attempts=int(ent["attempts"]) + 1, now_dt=now_dt
+                                )
                         done_hours.append(h)
                         if mode == "full":
                             write_model_runs_index(out_root, model, mcfg, s3_backend=s3_backend, now_dt=now_dt)

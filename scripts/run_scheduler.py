@@ -15,6 +15,13 @@ from weather_pipeline.scheduler.runner import SchedulerRunner  # noqa: E402
 
 
 def main() -> None:
+    if len(sys.argv) > 1 and sys.argv[1] == "parity-check":
+        sys.path.insert(0, str(PROJECT_ROOT))
+        from tools.parity_check import main as parity_main
+        sys.argv = [sys.argv[0]] + sys.argv[2:]
+        parity_main()
+        return
+
     ap = argparse.ArgumentParser(description="Autonomous weather pipeline scheduler.")
     mode_grp = ap.add_mutually_exclusive_group()
     mode_grp.add_argument("--once", action="store_true", help="Run one scheduler pass and exit.")

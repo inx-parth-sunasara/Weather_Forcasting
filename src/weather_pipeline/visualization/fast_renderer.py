@@ -255,23 +255,25 @@ class FastTemperatureRenderer:
 
         if overlay_path.exists() and grid_path.exists():
             overlay_im = Image.open(overlay_path).convert("RGBA")
-            grid_data = np.load(grid_path)
-            bundle = {
-                "overlay_im": overlay_im,
-                "x0": int(grid_data["x0"]),
-                "y0": int(grid_data["y0"]),
-                "x1": int(grid_data["x1"]),
-                "y1": int(grid_data["y1"]),
-                "lon_2d": grid_data["lon_2d"],
-                "lat_2d": grid_data["lat_2d"],
-                "label_pts": grid_data["label_pts"],  # shape (N, 4): [lat, lon, px_x, px_y]
-                "lut_rgb": grid_data["lut_rgb"],
-                "levels_edges": grid_data["levels_edges"],
-                "low": float(grid_data["low"]),
-                "high": float(grid_data["high"]),
-            }
-            cls._MEM_CACHE[cache_key] = bundle
-            return bundle
+            if int(np.count_nonzero(np.asarray(overlay_im)[:, :, 3])) >= 500:
+                grid_data = np.load(grid_path)
+                bundle = {
+                    "overlay_im": overlay_im,
+                    "x0": int(grid_data["x0"]),
+                    "y0": int(grid_data["y0"]),
+                    "x1": int(grid_data["x1"]),
+                    "y1": int(grid_data["y1"]),
+                    "lon_2d": grid_data["lon_2d"],
+                    "lat_2d": grid_data["lat_2d"],
+                    "label_pts": grid_data["label_pts"],  # shape (N, 4): [lat, lon, px_x, px_y]
+                    "lut_rgb": grid_data["lut_rgb"],
+                    "levels_edges": grid_data["levels_edges"],
+                    "low": float(grid_data["low"]),
+                    "high": float(grid_data["high"]),
+                }
+                cls._MEM_CACHE[cache_key] = bundle
+                return bundle
+            logger.warning("Static overlay cache %s was empty; rebuilding...", cache_key)
 
         logger.info("Building static overlay cache %s...", cache_key)
         t0 = time.perf_counter()
@@ -547,15 +549,17 @@ class FastTemperatureRenderer:
             + vals_f[i0 + 1, j0 + 1] * di * dj
         )
 
-        # Safety check 2: detect constant row/column banding artifacts
+        # Safety check 2: detect constant row/column banding artifacts (all-zero night flux is valid)
         if not allow_uniform and not sparse:
-            row_var_mean = float(np.mean(np.var(interp, axis=1)))
-            col_var_mean = float(np.mean(np.var(interp, axis=0)))
-            if row_var_mean < 1e-4 or col_var_mean < 1e-4:
-                raise ValueError(
-                    f"Rendered field exhibits constant row/column banding artifact: "
-                    f"mean row variance={row_var_mean:.6f}, mean col variance={col_var_mean:.6f}."
-                )
+            max_abs = float(np.nanmax(np.abs(interp))) if np.isfinite(interp).any() else 0.0
+            if max_abs >= 1e-6:
+                row_var_mean = float(np.mean(np.var(interp, axis=1)))
+                col_var_mean = float(np.mean(np.var(interp, axis=0)))
+                if row_var_mean < 1e-4 or col_var_mean < 1e-4:
+                    raise ValueError(
+                        f"Rendered field exhibits constant row/column banding artifact: "
+                        f"mean row variance={row_var_mean:.6f}, mean col variance={col_var_mean:.6f}."
+                    )
 
         # 2. Direct LUT color lookup via searchsorted on levels_edges
         levels_edges = assets["levels_edges"]
@@ -614,3 +618,44 @@ class FastTemperatureRenderer:
 
         render_s = time.perf_counter() - t0
         return dest_path, {"render_s": render_s}
+
+
+def verify_projection_and_overlays(regions_cfg: Dict[str, Any]) -> Dict[str, Any]:
+    """Startup self-check: assert CONUS_mercator projection facts and render tiny border overlay."""
+    cm = regions_cfg.get("CONUS_mercator") or {}
+    proj = str(cm.get("projection") or "").lower()
+    bounds = cm.get("bounds") or {}
+    if "mercator" not in proj:
+        raise ValueError(f"CONUS_mercator projection must be Mercator, got {cm.get('projection')!r}")
+    expected = {"lon_min": -130.0, "lon_max": -60.0, "lat_min": 20.0, "lat_max": 55.0}
+    for k, exp_v in expected.items():
+        got_v = float(bounds.get(k, 0.0))
+        if abs(got_v - exp_v) > 1e-3:
+            raise ValueError(f"CONUS_mercator {k} mismatch: expected {exp_v}, got {got_v}")
+
+    from .map_renderer import _load_cached_geoms
+    geoms = _load_cached_geoms(bounds)
+    for req in ("states", "coastline", "countries", "lakes"):
+        if not geoms.get(req):
+            raise RuntimeError(f"Overlay self-check failed: '{req}' geometry list is empty")
+
+    import io
+    import matplotlib.pyplot as plt
+    import cartopy.crs as ccrs
+    from shapely.geometry import LineString
+
+    fig = plt.figure(figsize=(4.0, 2.5), dpi=72)
+    ax = fig.add_axes([0.0, 0.0, 1.0, 1.0], projection=ccrs.Mercator(central_longitude=-95.0))
+    ax.set_extent([-130.0, -60.0, 20.0, 55.0], crs=ccrs.PlateCarree())
+    ax.patch.set_alpha(0.0)
+    ax.add_geometries(geoms["states"][:200], crs=ccrs.PlateCarree(), facecolor="none", edgecolor="#222222", linewidth=0.6)
+    ax.add_geometries(geoms["coastline"][:200], crs=ccrs.PlateCarree(), facecolor="none", edgecolor="#111111", linewidth=0.8)
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=72, transparent=True)
+    plt.close(fig)
+    buf.seek(0)
+    im = Image.open(buf).convert("RGBA")
+    px_count = int(np.count_nonzero(np.asarray(im)[:, :, 3]))
+    if px_count < 200:
+        raise RuntimeError(f"Overlay self-check failed: rendered only {px_count} boundary pixels (< 200)")
+    return {"boundary_pixels": px_count, "geoms": {k: len(v) for k, v in geoms.items()}}

@@ -106,6 +106,7 @@ class DownloadManager:
         relative_idx_path: str,
         queries: List[Dict[str, Any]],
         max_gap_bytes: int = 65536,
+        allow_missing: bool = False,
     ) -> Dict[Tuple[str, str], Path]:
         """Download all required fields for a forecast hour in one pass.
 
@@ -158,13 +159,22 @@ class DownloadManager:
         query_by_utag: Dict[str, Dict[str, Any]] = {}
         for q in missing_queries:
             utag = q["_unique_tag"]
-            query_by_utag[utag] = q
-            spans[utag] = GribIndexParser.find_byte_range(
-                records=records,
-                var=q["var"],
-                level=q["level"],
-                ftime=q.get("ftime"),
-            )
+            try:
+                span = GribIndexParser.find_byte_range(
+                    records=records,
+                    var=q["var"],
+                    level=q["level"],
+                    ftime=q.get("ftime"),
+                )
+                query_by_utag[utag] = q
+                spans[utag] = span
+            except Exception:
+                if not allow_missing:
+                    raise
+                logger.info("f%03d: skipping absent field %s (%s)", forecast_hour, q["var"], q["level"])
+
+        if not spans:
+            return results
 
         # 2. Merge adjacent/overlapping byte ranges
         merged_ranges = GribIndexParser.merge_byte_ranges(spans, max_gap_bytes=max_gap_bytes)

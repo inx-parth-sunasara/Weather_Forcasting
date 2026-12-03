@@ -106,10 +106,42 @@ def _print_refc_mapping(cts: Dict) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--n", type=int, default=15)
+    ap.add_argument("--review-dir", type=Path, default=REVIEW_DIR)
+    ap.add_argument("--render-missing", action="store_true", help="Render post-fix verify frames for all TEMPORARY_COPY palettes into --review-dir.")
     args = ap.parse_args()
 
     cts = yaml.safe_load(COLORTABLES_PATH.read_text())["colortables"]
     ps = yaml.safe_load(PALETTE_SOURCES_PATH.read_text())["palettes"]
+
+    if args.render_missing:
+        import sys
+        if str(REPO_ROOT / "src") not in sys.path:
+            sys.path.insert(0, str(REPO_ROOT / "src"))
+        from weather_pipeline.core.config import load_config
+        from weather_pipeline.visualization.fast_renderer import FastTemperatureRenderer
+        settings = load_config(REPO_ROOT / "config")
+        reg_cfg = settings.regions["CONUS_mercator"]
+        args.review_dir.mkdir(parents=True, exist_ok=True)
+        lats = np.linspace(15.0, 60.0, 24)
+        lons = np.linspace(-135.0, -55.0, 32)
+        for pal_name, entry in sorted(ps.items()):
+            if entry.get("status") != "TEMPORARY_COPY" or pal_name not in cts:
+                continue
+            ct = cts[pal_name]
+            stops = ct["stops"]
+            ticks = [s[0] for s in stops[::max(1, len(stops)//10)]]
+            if stops[-1][0] not in ticks:
+                ticks.append(stops[-1][0])
+            vals = np.linspace(float(stops[0][0]), float(stops[-1][0]), 24 * 32).reshape(24, 32)
+            out_png = args.review_dir / f"{pal_name}.png"
+            FastTemperatureRenderer.render_frame(
+                vals_f=vals, lats=lats, lons=lons, subtitle="Legend Verify",
+                dest_path=out_png, region_cfg=reg_cfg, colortables_cfg=settings.colortables,
+                branding_cfg=settings.branding, model_id="gfs", model_display="GFS",
+                colortable_key=pal_name, title_text=f"VERIFY {pal_name}",
+                cbar_ticks=ticks, cbar_label=str(ct.get("units", "")),
+                allow_uniform=True, sparse=False, show_station_numbers=False,
+            )
 
     print(f"{'palette':20s} | {'src_vs_tbl (mean/max)':22s} | {'src_vs_render (mean/max)':24s} | status")
     flagged_details = []
@@ -144,7 +176,8 @@ def main() -> None:
         s_str = f"{np.mean(d1):5.1f} / {np.max(d1):5.1f}"
 
         rel_frame = PALETTE_TO_FRAME.get(pal_name)
-        leg_rgb = _sample_rendered_legend(REVIEW_DIR / rel_frame, n_boxes=len(src_rgb)) if rel_frame else None
+        frame_path = (args.review_dir / f"{pal_name}.png") if args.render_missing else (args.review_dir / rel_frame if rel_frame else None)
+        leg_rgb = _sample_rendered_legend(frame_path, n_boxes=len(src_rgb)) if frame_path else None
         if leg_rgb is not None:
             d_sr = np.linalg.norm(src_rgb - leg_rgb, axis=1)
             r_str = f"{np.mean(d_sr):5.1f} / {np.max(d_sr):5.1f}"

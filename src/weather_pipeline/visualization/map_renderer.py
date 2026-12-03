@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import os
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import matplotlib.patheffects as patheffects
+import cartopy
+if os.environ.get("CARTOPY_DATA_DIR"):
+    cartopy.config["data_dir"] = os.environ["CARTOPY_DATA_DIR"]
+    cartopy.config["pre_existing_data_dir"] = os.environ["CARTOPY_DATA_DIR"]
 import cartopy.crs as ccrs
 import cartopy.feature as cfeature
 from matplotlib.offsetbox import OffsetImage, AnnotationBbox
@@ -83,20 +88,27 @@ def _load_cached_geoms(bounds: Optional[Dict[str, Any]] = None) -> Dict[str, Any
         return [rec.geometry for rec in reader.records() if bbox_filter.intersects(rec.geometry)]
 
     states_path = SHAPEFILES_DIR / "ne_10m_admin_1_states_provinces.shp"
-    if states_path.exists():
-        geoms_map["states"] = _read_recs(states_path)
+    if not states_path.exists():
+        raise FileNotFoundError(f"Required states shapefile missing: {states_path}")
+    geoms_map["states"] = _read_recs(states_path)
 
     coast_path = SHAPEFILES_DIR / "ne_10m_coastline.shp"
-    if coast_path.exists():
-        geoms_map["coastline"] = _read_recs(coast_path)
+    if not coast_path.exists():
+        raise FileNotFoundError(f"Required coastline shapefile missing: {coast_path}")
+    geoms_map["coastline"] = _read_recs(coast_path)
 
     country_path = SHAPEFILES_DIR / "ne_50m_admin_0_countries.shp"
-    if country_path.exists():
-        geoms_map["countries"] = _read_recs(country_path)
+    if not country_path.exists():
+        raise FileNotFoundError(f"Required countries shapefile missing: {country_path}")
+    geoms_map["countries"] = _read_recs(country_path)
 
-    lakes_path = PROJECT_ROOT / ".local-share" / "cartopy" / "shapefiles" / "natural_earth" / "physical" / "ne_10m_lakes.shp"
-    if lakes_path.exists():
-        geoms_map["lakes"] = _read_recs(lakes_path)
+    cartopy_dir = Path(str(cartopy.config.get("data_dir") or (PROJECT_ROOT / ".local-share" / "cartopy")))
+    lakes_path = cartopy_dir / "shapefiles" / "natural_earth" / "physical" / "ne_10m_lakes.shp"
+    if not lakes_path.exists():
+        lakes_path = PROJECT_ROOT / ".local-share" / "cartopy" / "shapefiles" / "natural_earth" / "physical" / "ne_10m_lakes.shp"
+    if not lakes_path.exists():
+        raise FileNotFoundError(f"Required lakes shapefile missing: {lakes_path}")
+    geoms_map["lakes"] = _read_recs(lakes_path)
 
     _SHAPEFILE_CACHE_BY_KEY[key] = geoms_map
     return geoms_map

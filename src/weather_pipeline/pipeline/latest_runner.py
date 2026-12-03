@@ -234,16 +234,27 @@ def get_model_layer_plan(
     eff_max = 24 if (profile == "demo" and max_hour is None) else max_hour
     hours_by_layer: Dict[str, List[int]] = {}
     for lid in active:
+        lcfg_i = pipeline_layers[lid]
+        full_hrs = expand_layer_hours(model, lcfg_i, model_cfg=mcfg, cycle=cycle, layer_id=lid, max_hour=eff_max)
         if hours_override is not None:
-            hrs = sorted(hours_override)
+            valid_set = set(full_hrs)
+            hrs = sorted(h for h in hours_override if h in valid_set)
         elif profile == "smoke" and model in SMOKE_HOURS:
             hrs = list(SMOKE_HOURS[model])
         elif profile == "smoke" and model.startswith("hafs"):
-            hrs = expand_layer_hours(model, pipeline_layers[lid], model_cfg=mcfg, cycle=cycle, layer_id=lid, max_hour=eff_max)[:3]
+            hrs = full_hrs[:3]
         else:
-            hrs = expand_layer_hours(model, pipeline_layers[lid], model_cfg=mcfg, cycle=cycle, layer_id=lid, max_hour=eff_max)
-        if pipeline_layers[lid].get("kind") == "mslp_change_24h":
+            hrs = full_hrs
+        kind_i = lcfg_i.get("kind")
+        if kind_i == "mslp_change_24h":
             hrs = [h for h in hrs if h >= 24]
+        elif kind_i == "qpf_window":
+            win_h = int(lcfg_i.get("window_hours", 0))
+            hrs = [h for h in hrs if h >= win_h]
+        elif kind_i == "qpf_step_1h":
+            hrs = [h for h in hrs if h >= 1]
+        elif lid == "dswrf_sfc" and model == "gfs":
+            hrs = [h for h in hrs if h >= 3]
         hours_by_layer[lid] = hrs
     return active, hours_by_layer
 
@@ -1410,6 +1421,9 @@ def run_latest(
     try:
         settings = load_config(project_root / "config")
         pipeline_layers = load_pipeline_layers(project_root / "config")
+        if not dry_run and not in_process and "CONUS_mercator" in settings.regions:
+            from ..visualization.fast_renderer import verify_projection_and_overlays
+            verify_projection_and_overlays(settings.regions)
         if output_root is not None:
             eff_output_root = Path(output_root)
         elif mode == "verify":
@@ -1547,7 +1561,23 @@ def run_latest(
                     for lid in active_layers:
                         hrs = hours_by_layer[lid]
                         old_cyc = read_old_latest_cycle(eff_output_root, model_path, lid, region)
-                        if is_cycle_already_passed(eff_output_root, model_path, lid, region, run_id, len(hrs)):
+                        if hours_override is not None and not hrs:
+                            results.append({
+                                "model": model, "layer": lid, "old_cycle": old_cyc, "new_cycle": run_id,
+                                "storm_id": storm_id,
+                                "status": "SKIPPED (outside window)", "reason": "hour outside layer window",
+                                "dl_s": 0.0, "ren_s": 0.0, "gif_s": 0.0,
+                            })
+                            continue
+                        if hours_override is not None:
+                            sdir_chk = eff_output_root / model_path / lid / region / "single" / run_id
+                            already_done = bool(hrs) and all(
+                                (sdir_chk / f"f{hh:03d}.png").exists() and validate_single_frame(sdir_chk / f"f{hh:03d}.png")
+                                for hh in hrs
+                            )
+                        else:
+                            already_done = is_cycle_already_passed(eff_output_root, model_path, lid, region, run_id, len(hrs))
+                        if already_done:
                             if update_pointers and (old_cyc == "none" or run_id > old_cyc):
                                 if not dry_run:
                                     sdir = eff_output_root / model_path / lid / region / "single" / run_id
@@ -1735,15 +1765,24 @@ def run_latest(
             idx_rel = mcfg_m["file_patterns"]["index"].format(date=d_s, cycle=c_s, hour=hr, storm=st_s)
             qs_list = list(qs_dict.values())
             cache_model = f"{model_name}_{st_s}" if st_s else model_name
-            paths_map = dm_inst.download_hour_fields(
-                model=cache_model, date=d_s, cycle=c_s, forecast_hour=hr,
-                relative_grib_path=grib_rel, relative_idx_path=idx_rel, queries=qs_list,
-            )
+            try:
+                paths_map = dm_inst.download_hour_fields(
+                    model=cache_model, date=d_s, cycle=c_s, forecast_hour=hr,
+                    relative_grib_path=grib_rel, relative_idx_path=idx_rel, queries=qs_list,
+                    allow_missing=True,
+                )
+            except TypeError:
+                paths_map = dm_inst.download_hour_fields(
+                    model=cache_model, date=d_s, cycle=c_s, forecast_hour=hr,
+                    relative_grib_path=grib_rel, relative_idx_path=idx_rel, queries=qs_list,
+                )
             res_hr: Dict[Tuple[str, str, Optional[str]], Path] = {}
             for q in qs_list:
                 fname = DownloadManager.build_cache_filename(cache_model, d_s, c_s, hr, q["var"], q["level"], tag=q.get("tag"))
                 cpath = dm_inst._get_hour_cache_dir(cache_model, d_s, c_s) / fname
                 if not cpath.exists():
+                    if (q["var"], q["level"]) not in paths_map:
+                        continue
                     cpath = paths_map[(q["var"], q["level"])]
                 res_hr[(q["var"], q["level"], q.get("ftime"))] = cpath
             return ctx_key, hr, res_hr
@@ -1811,6 +1850,7 @@ def run_latest(
                     "status": manifest_status,
                     "frames_expected": len(hrs),
                     "frames_succeeded": len(frames),
+                    "frames_skipped": max(0, len(hrs) - len(avail_hrs)),
                     "frames_failed": 0 if all_qc_passed else 1,
                     "qc_passed": (all_qc_passed and not is_partial),
                     "gif_or_single_qc": "PASS" if gif_or_single_ok else "FAIL",
