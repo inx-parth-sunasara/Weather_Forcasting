@@ -884,7 +884,8 @@ def _render_frame_task(job: Dict[str, Any]) -> Dict[str, Any]:
         vmin = float(job["colortables"][pal_id]["stops"][0][0])
         storm_id = str(job.get("storm_id") or "").upper()
         base_disp = job.get("base_model_display") or job["model_display"]
-        title = lcfg["title"].format(model_display=base_disp, storm=storm_id)
+        raw_title = lcfg.get("title") or f"{{model_display}} {job['layer'].replace('_', ' ').upper()}"
+        title = raw_title.format(model_display=base_disp, storm=storm_id)
         dest_png = Path(job["dest_png"])
         run_id = f"{job['date_str']}_{job['cycle_str']}z"
         render_hafs_frame(
@@ -1091,8 +1092,8 @@ def _render_frame_task(job: Dict[str, Any]) -> Dict[str, Any]:
         subtitle=make_subtitle(meta, h, job["cycle_str"]), dest_path=dest_png,
         region_cfg=eff_reg_cfg, colortables_cfg=job["colortables"], branding_cfg=job["branding"],
         model_id=model, model_display=job["model_display"], colortable_key=lcfg["colortable"],
-        title_text=lcfg["title"].format(model_display=job["model_display"]),
-        cbar_ticks=lcfg["cbar_ticks"], cbar_label=lcfg["cbar_label"],
+        title_text=(lcfg.get("title") or f"{{model_display}} {job['layer'].replace('_', ' ').upper()}").format(model_display=job["model_display"]),
+        cbar_ticks=_resolve_cbar_ticks(lcfg, job["colortables"]), cbar_label=lcfg.get("cbar_label", ""),
         under_white=bool(lcfg.get("under_white", False)), vector_overlay_im=vec_im,
         show_station_numbers=bool(lcfg.get("show_station_numbers", False)),
         allow_uniform=(
@@ -1217,6 +1218,20 @@ def _gif_segment_task(job: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _resolve_cbar_ticks(lcfg: Dict[str, Any], colortables: Dict[str, Any]) -> List[float]:
+    raw = lcfg.get("cbar_ticks")
+    if isinstance(raw, list):
+        return [float(x) for x in raw]
+    ct = colortables.get(str(lcfg.get("colortable") or ""), {}) or {}
+    if isinstance(ct.get("ticks"), list):
+        return [float(x) for x in ct["ticks"]]
+    if isinstance(ct.get("stops"), list) and ct["stops"]:
+        return [float(s[0]) for s in ct["stops"]]
+    if isinstance(ct.get("levels"), list) and ct["levels"]:
+        return [float(x) for x in ct["levels"]]
+    return [0.0, 25.0, 50.0, 75.0, 100.0]
+
+
 def _prebuild_static_overlays(layer_specs: List[Dict[str, Any]], settings: Settings) -> float:
     """Pre-build every unique static map/colorbar overlay once in the coordinator before workers start."""
     t0 = time.perf_counter()
@@ -1225,8 +1240,9 @@ def _prebuild_static_overlays(layer_specs: List[Dict[str, Any]], settings: Setti
         if spec["reg_cfg"].get("dynamic_bounds_from_grid"):
             continue
         lcfg = spec["lcfg"]
-        ticks = tuple(lcfg["cbar_ticks"])
-        title = lcfg["title"].format(model_display=spec["model_display"])
+        ticks = tuple(_resolve_cbar_ticks(lcfg, settings.colortables))
+        raw_title = lcfg.get("title") or f"{{model_display}} {str(spec.get('layer') or 'layer').replace('_', ' ').upper()}"
+        title = raw_title.format(model_display=spec["model_display"])
         under_white = bool(lcfg.get("under_white", False))
         ck = lcfg["colortable"]
         dedup_key = (spec["model"], spec["region"], ck, title, ticks, under_white)
@@ -1242,7 +1258,7 @@ def _prebuild_static_overlays(layer_specs: List[Dict[str, Any]], settings: Setti
             colortable_key=ck,
             title_text=title,
             cbar_ticks=list(ticks),
-            cbar_label=lcfg["cbar_label"],
+            cbar_label=lcfg.get("cbar_label", ""),
             under_white=under_white,
         )
     return time.perf_counter() - t0
@@ -1712,7 +1728,7 @@ def run_latest(
                                 seg_specs.append((f"f{hrs[0]:03d}-f{hrs[-1]:03d}", list(hrs)))
 
                         layer_specs_for_overlays.append({
-                            "model": model, "model_display": eff_model_display, "region": region, "reg_cfg": reg_cfg, "lcfg": lcfg
+                            "model": model, "layer": lid, "model_display": eff_model_display, "region": region, "reg_cfg": reg_cfg, "lcfg": lcfg
                         })
                         layer_states[(ctx_key, lid)] = {
                             "ctx_key": ctx_key,
