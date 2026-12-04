@@ -497,18 +497,29 @@ def render_report_html(regions: Dict[str, Any], model_reports: List[Dict[str, An
                     p_cls = "badge-ok" if it.get("palette_status") == "VERIFIED" else "badge-pending"
                     q_cls = "badge-ok" if it.get("qc") == "PASS" else "badge-warn"
                     links = []
-                    for g in it.get("gif_urls", [])[:2]:
-                        links.append(f"<a href='{html.escape(g)}' target='_blank'>GIF</a>")
-                    for v in it.get("mp4_urls", [])[:2]:
-                        links.append(f"<a href='{html.escape(v)}' target='_blank'>MP4</a>")
+                    gifs_list = it.get("gif_urls", [])
+                    for idx_g, g in enumerate(gifs_list, 1):
+                        lbl = "GIF" if len(gifs_list) == 1 else f"GIF {idx_g}"
+                        links.append(f"<a href='{html.escape(g)}' target='_blank'>{lbl}</a>")
+                    mp4s_list = it.get("mp4_urls", [])
+                    for idx_v, v in enumerate(mp4s_list, 1):
+                        lbl = "MP4" if len(mp4s_list) == 1 else f"MP4 {idx_v}"
+                        links.append(f"<a href='{html.escape(v)}' target='_blank'>{lbl}</a>")
                     if it.get("png_url"):
                         links.append(f"<a href='{html.escape(it['png_url'])}' target='_blank'>PNG</a>")
+                    hrs_html = ""
+                    if it.get("png_urls"):
+                        h_links = " ".join(f"<a href='{html.escape(u)}' target='_blank'>{html.escape(lbl)}</a>" for lbl, u in it["png_urls"])
+                        hrs_html = f"<details class='links'><summary>PNG hours ({len(it['png_urls'])})</summary><div>{h_links}</div></details>"
+                    miss_html = ""
+                    if it.get("missing_files"):
+                        miss_html = f"<div class='badge badge-warn'>Missing: {html.escape(', '.join(it['missing_files']))}</div>"
                     cards_html.append(
                         f"<div class='card'><a href='{html.escape(it.get('png_url') or '#')}' target='_blank'>{t_img}</a>"
                         f"<div class='card-body'><div class='lname'>{html.escape(it['id'])}</div>"
                         f"<div><span class='badge {p_cls}'>{html.escape(it.get('palette_status', ''))}</span>"
                         f"<span class='badge {q_cls}'>{html.escape(it.get('qc', ''))}</span></div>"
-                        f"<div class='links'>{' | '.join(links) if links else 'n/a'}</div></div></div>"
+                        f"<div class='links'>{' | '.join(links) if links else 'n/a'}</div>{hrs_html}{miss_html}</div></div>"
                     )
             grp_blocks.append(f"<h3>{html.escape(gname)}</h3><div class='thumb-grid'>{''.join(cards_html)}</div>")
         sections_html.append(sec_head + "".join(grp_blocks) + "</section>")
@@ -607,23 +618,28 @@ def export_public_demo(
                     t_dst = thumbs_out / t_src.name
                     shutil.copy2(t_src, t_dst)
 
-            # Copy up to max_png_hours PNGs (starting from representative or sorted)
+            # Copy PNGs (max_png_hours <= 0 copies ALL hours)
             s_src = src_layer / "single" / cyc
+            chosen: List[Path] = []
             if s_src.exists():
                 pngs = sorted(s_src.glob("f*.png"))
-                chosen = pngs[: max(1, int(max_png_hours))]
-                rep_name = Path(card["png_url"]).name
-                rep_src = s_src / rep_name
-                if rep_src.exists() and rep_src not in chosen:
-                    chosen = ([rep_src] + chosen)[: max(1, int(max_png_hours))]
+                if int(max_png_hours) <= 0:
+                    chosen = pngs
+                else:
+                    chosen = pngs[: int(max_png_hours)]
+                    rep_name = Path(card["png_url"]).name
+                    rep_src = s_src / rep_name
+                    if rep_src.exists() and rep_src not in chosen:
+                        chosen = ([rep_src] + chosen)[: int(max_png_hours)]
                 s_dst = dst_layer / "single" / cyc
                 s_dst.mkdir(parents=True, exist_ok=True)
                 for p in chosen:
                     shutil.copy2(p, s_dst / p.name)
                 if chosen:
                     card["png_url"] = f"assets/{m}/{lid}/{reg}/single/{cyc}/{chosen[0].name}"
+                    card["png_urls"] = [(p.stem, f"assets/{m}/{lid}/{reg}/single/{cyc}/{p.name}") for p in chosen]
 
-            # Copy GIFs & MP4s
+            # Copy ALL GIF segments & ALL MP4s
             new_gifs: List[str] = []
             for gurl in card.get("gif_urls", []):
                 gname = Path(gurl).name
@@ -645,6 +661,19 @@ def export_public_demo(
                     shutil.copy2(vsrc, vdst / vname)
                     new_mp4s.append(f"assets/{m}/{lid}/{reg}/video/{cyc}/{vname}")
             card["mp4_urls"] = new_mp4s
+
+            missing: List[str] = []
+            try:
+                done_n, exp_n = [int(x) for x in str(card.get("frames", "0/0")).split("/", 1)]
+                if exp_n > done_n:
+                    missing.append(f"{exp_n - done_n} PNGs")
+            except Exception:
+                pass
+            if not new_gifs:
+                missing.append("GIF")
+            if not new_mp4s:
+                missing.append("MP4")
+            card["missing_files"] = missing
             kept_cards.append(card)
 
         rep["layers"] = kept_cards
@@ -681,8 +710,8 @@ def main() -> None:
     ap.add_argument("--s3-bucket", type=str, default=os.environ.get("S3_BUCKET", "weather-local"))
     ap.add_argument("--s3-prefix", type=str, default=os.environ.get("S3_PREFIX", "weather-output"))
     ap.add_argument("--export-public-demo", type=Path, default=None, help="Export self-contained static demo folder (e.g. public_demo)")
-    ap.add_argument("--layers", type=str, default="", help="Comma-separated layer IDs to include in public_demo")
-    ap.add_argument("--max-png-hours", type=int, default=1, help="Max PNG frames to copy per layer into public_demo")
+    ap.add_argument("--layers", type=str, default="all", help="Comma-separated layer IDs or 'all' for all active layers")
+    ap.add_argument("--max-png-hours", type=int, default=0, help="Max PNG frames per layer (0 = all available hours)")
     args = ap.parse_args()
 
     regions, _pal, models_cfg, pal_sources = load_configs()
@@ -690,7 +719,8 @@ def main() -> None:
     pl = layers_raw.get("pipeline_layers") or {}
 
     if args.export_public_demo is not None:
-        lfilter = [x.strip() for x in args.layers.split(",") if x.strip()] if args.layers else None
+        raw_l = args.layers.strip()
+        lfilter = None if raw_l.lower() in ("", "all") else [x.strip() for x in raw_l.split(",") if x.strip()]
         idx_path, bad_links = export_public_demo(
             output_root=args.output_root,
             export_dir=args.export_public_demo,
