@@ -286,17 +286,22 @@ def verify_cycle_complete(
     # Verify fields exist in .idx on representative hours (first non-zero hour and max_h)
     probe_hours = sorted({h for h in [required_hours[0], min(required_hours, key=lambda x: abs(x - 6)), max_h] if h in sample_queries_by_hour})
     for h in probe_hours:
-        rel_idx = idx_pattern.format(date=date_str, cycle=cycle_str, hour=h)
-        payload, _ = source_mgr.fetch_with_fallback(rel_idx)
-        idx_text = payload.decode("utf-8", errors="replace")
-        recs = GribIndexParser.parse(idx_text)
+        by_stream: Dict[str, List[Dict[str, Any]]] = {}
         for q in sample_queries_by_hour[h]:
             if "__extra_hour" in q:
                 continue
-            try:
-                GribIndexParser.find_byte_range(recs, var=q["var"], level=q["level"], ftime=q.get("ftime"))
-            except Exception as e:
-                return False, f"missing field {q['var']}:{q['level']} at f{h:03d} ({e})"
+            by_stream.setdefault(str(q.get("stream") or ""), []).append(q)
+        base_idx = idx_pattern.format(date=date_str, cycle=cycle_str, hour=h)
+        for stream_name, sub_qs in by_stream.items():
+            rel_idx = base_idx.replace("wrfsfc", stream_name) if stream_name else base_idx
+            payload, _ = source_mgr.fetch_with_fallback(rel_idx)
+            idx_text = payload.decode("utf-8", errors="replace")
+            recs = GribIndexParser.parse(idx_text)
+            for q in sub_qs:
+                try:
+                    GribIndexParser.find_byte_range(recs, var=q["var"], level=q["level"], ftime=q.get("ftime"))
+                except Exception as e:
+                    return False, f"missing field {q['var']}:{q['level']} at f{h:03d} ({e})"
 
     return True, "ok"
 
@@ -351,7 +356,11 @@ def resolve_latest_complete_cycle(
             for h in hrs:
                 sample_q_by_h.setdefault(h, [])
                 for q in required_queries_for_layer_hour(model, lid, lcfg, h):
-                    if "__extra_hour" not in q and q not in sample_q_by_h[h]:
+                    if "__extra_hour" in q:
+                        continue
+                    if model == "hrrr" and lcfg.get("hrrr_stream"):
+                        q["stream"] = str(lcfg["hrrr_stream"])
+                    if q not in sample_q_by_h[h]:
                         sample_q_by_h[h].append(q)
 
         if progressive:
