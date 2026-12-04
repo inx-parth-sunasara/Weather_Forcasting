@@ -102,9 +102,10 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
-    mem_limit: 1200m
+    mem_limit: 1500m
     entrypoint: ["celery", "-A", "weather_pipeline.queue.celery_app:celery_app", "worker", "-Q", "download,render,loop", "-l", "info"]
     environment:
+      CELERY_CONCURRENCY: ${CELERY_CONCURRENCY:-2}
       STORAGE_BACKEND: ${STORAGE_BACKEND:-s3}
       S3_BUCKET: ${S3_BUCKET:-weather-local}
       S3_PREFIX: ${S3_PREFIX:-weather-output}
@@ -139,9 +140,10 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
-    mem_limit: 1200m
+    mem_limit: 1500m
     entrypoint: ["celery", "-A", "weather_pipeline.queue.celery_app:celery_app", "worker", "-Q", "download,render,loop", "-l", "info"]
     environment:
+      CELERY_CONCURRENCY: ${CELERY_CONCURRENCY:-2}
       STORAGE_BACKEND: ${STORAGE_BACKEND:-s3}
       S3_BUCKET: ${S3_BUCKET:-weather-local}
       S3_PREFIX: ${S3_PREFIX:-weather-output}

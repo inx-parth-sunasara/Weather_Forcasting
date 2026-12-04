@@ -178,3 +178,26 @@ def test_celery_queue_dispatch_and_wait_all(monkeypatch) -> None:
     monkeypatch.setenv("QUEUE_BACKEND", "celery")
     q2 = build_job_queue({"queue": {"backend": "local", "redis_url": "redis://localhost:6379/0"}})
     assert isinstance(q2, CeleryQueue)
+
+
+def test_scheduler_run_once_celery_uses_queue_path(monkeypatch, tmp_path: Path) -> None:
+    """SchedulerRunner.run_once with QUEUE_BACKEND=celery must route via _run_once_via_queue, not sequential."""
+    from weather_pipeline.scheduler.runner import SchedulerRunner
+
+    proj = Path(__file__).resolve().parents[2]
+    (tmp_path / "config").mkdir()
+    for fname in ("models.yaml", "settings.yaml"):
+        (tmp_path / "config" / fname).write_text((proj / "config" / fname).read_text(encoding="utf-8"), encoding="utf-8")
+
+    runner = SchedulerRunner(project_root=tmp_path)
+    called: Dict[str, Any] = {}
+
+    def _fake_queue_run(**kwargs: Any) -> Dict[str, Any]:
+        called["kwargs"] = kwargs
+        return {"backend": "celery", "enqueued_frames": 0}
+
+    monkeypatch.setenv("QUEUE_BACKEND", "celery")
+    monkeypatch.setattr(runner, "_run_once_via_queue", _fake_queue_run)
+    res = runner.run_once(models=["gfs"], profile="smoke", mode="verify")
+    assert res["backend"] == "celery"
+    assert "kwargs" in called and list(called["kwargs"]["models"]) == ["gfs"]
