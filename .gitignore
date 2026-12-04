@@ -31,6 +31,7 @@ ENV/
 
 # Archived one-off scripts (kept locally, not tracked)
 scripts/archive/
+public_demo/
 
 # Data, raw GRIBs, caches, and demo outputs (never track large artifacts)
 data/

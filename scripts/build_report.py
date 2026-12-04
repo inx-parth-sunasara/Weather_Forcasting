@@ -560,6 +560,118 @@ def render_report_html(regions: Dict[str, Any], model_reports: List[Dict[str, An
 </html>"""
 
 
+def export_public_demo(
+    output_root: Path,
+    export_dir: Path,
+    models_cfg: Dict[str, Any],
+    regions: Dict[str, Any],
+    pl: Dict[str, Any],
+    pal_sources: Dict[str, Any],
+    layers_filter: Optional[List[str]] = None,
+    max_png_hours: int = 1,
+) -> Tuple[Path, List[str]]:
+    """Export a self-contained static public_demo/ folder with relative links only."""
+    import re
+    import shutil
+
+    export_dir.mkdir(parents=True, exist_ok=True)
+    assets_dir = export_dir / "assets"
+    thumbs_out = export_dir / "thumbs"
+    assets_dir.mkdir(parents=True, exist_ok=True)
+    thumbs_out.mkdir(parents=True, exist_ok=True)
+
+    filter_set = set(layers_filter) if layers_filter else None
+    reports: List[Dict[str, Any]] = []
+    for m in ("gfs", "hrrr", "hafsa", "hafsb"):
+        rep = _scan_local_model(m, models_cfg.get(m, {}), output_root, pl, pal_sources, "assets")
+        kept_cards: List[Dict[str, Any]] = []
+        for card in rep.get("layers", []):
+            lid = card["id"]
+            if filter_set is not None and lid not in filter_set:
+                continue
+            if card.get("status") != "rendered":
+                continue
+            cyc = card["cycle"]
+            # Locate region from png_url: assets/{model}/{lid}/{region}/single/{cycle}/...
+            parts = Path(card["png_url"]).parts
+            if len(parts) < 6:
+                continue
+            reg = parts[3]
+            src_layer = output_root / m / lid / reg
+            dst_layer = assets_dir / m / lid / reg
+
+            # Copy thumbnail
+            if card.get("thumb"):
+                t_src = REVIEW_DIR / card["thumb"]
+                if t_src.exists():
+                    t_dst = thumbs_out / t_src.name
+                    shutil.copy2(t_src, t_dst)
+
+            # Copy up to max_png_hours PNGs (starting from representative or sorted)
+            s_src = src_layer / "single" / cyc
+            if s_src.exists():
+                pngs = sorted(s_src.glob("f*.png"))
+                chosen = pngs[: max(1, int(max_png_hours))]
+                rep_name = Path(card["png_url"]).name
+                rep_src = s_src / rep_name
+                if rep_src.exists() and rep_src not in chosen:
+                    chosen = ([rep_src] + chosen)[: max(1, int(max_png_hours))]
+                s_dst = dst_layer / "single" / cyc
+                s_dst.mkdir(parents=True, exist_ok=True)
+                for p in chosen:
+                    shutil.copy2(p, s_dst / p.name)
+                if chosen:
+                    card["png_url"] = f"assets/{m}/{lid}/{reg}/single/{cyc}/{chosen[0].name}"
+
+            # Copy GIFs & MP4s
+            new_gifs: List[str] = []
+            for gurl in card.get("gif_urls", []):
+                gname = Path(gurl).name
+                gsrc = src_layer / "gif" / cyc / gname
+                if gsrc.exists():
+                    gdst = dst_layer / "gif" / cyc
+                    gdst.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(gsrc, gdst / gname)
+                    new_gifs.append(f"assets/{m}/{lid}/{reg}/gif/{cyc}/{gname}")
+            card["gif_urls"] = new_gifs
+
+            new_mp4s: List[str] = []
+            for vurl in card.get("mp4_urls", []):
+                vname = Path(vurl).name
+                vsrc = src_layer / "video" / cyc / vname
+                if vsrc.exists():
+                    vdst = dst_layer / "video" / cyc
+                    vdst.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(vsrc, vdst / vname)
+                    new_mp4s.append(f"assets/{m}/{lid}/{reg}/video/{cyc}/{vname}")
+            card["mp4_urls"] = new_mp4s
+            kept_cards.append(card)
+
+        rep["layers"] = kept_cards
+        rep["blocked"] = []
+        rep["blocked_count"] = 0
+        rep["rendered"] = len(kept_cards)
+        rep["gifs"] = sum(len(c["gif_urls"]) for c in kept_cards)
+        rep["mp4s"] = sum(len(c["mp4_urls"]) for c in kept_cards)
+        reports.append(rep)
+
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    html_text = render_report_html(regions, reports, now_iso)
+    idx_path = export_dir / "index.html"
+    idx_path.write_text(html_text, encoding="utf-8")
+    (export_dir / "demo.html").write_text(html_text, encoding="utf-8")
+
+    bad_links: List[str] = []
+    for match in re.findall(r"""(?:src|href)=['"]([^'"]+)['"]""", html_text):
+        if match == "#":
+            continue
+        if match.startswith(("/", "http://", "https://", "file://", "..")) or "/Users/" in match:
+            bad_links.append(f"ABSOLUTE_OR_EXTERNAL:{match}")
+        elif not (export_dir / match).exists():
+            bad_links.append(f"MISSING:{match}")
+    return idx_path, bad_links
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Build data/review/demo.html QA report.")
     ap.add_argument("--mode", choices=["local", "docker"], default="local")
@@ -568,11 +680,31 @@ def main() -> None:
     ap.add_argument("--s3-endpoint", type=str, default="http://localhost:9000")
     ap.add_argument("--s3-bucket", type=str, default=os.environ.get("S3_BUCKET", "weather-local"))
     ap.add_argument("--s3-prefix", type=str, default=os.environ.get("S3_PREFIX", "weather-output"))
+    ap.add_argument("--export-public-demo", type=Path, default=None, help="Export self-contained static demo folder (e.g. public_demo)")
+    ap.add_argument("--layers", type=str, default="", help="Comma-separated layer IDs to include in public_demo")
+    ap.add_argument("--max-png-hours", type=int, default=1, help="Max PNG frames to copy per layer into public_demo")
     args = ap.parse_args()
 
     regions, _pal, models_cfg, pal_sources = load_configs()
     layers_raw = yaml.safe_load((PROJECT_ROOT / "config" / "layers.yaml").read_text(encoding="utf-8")) or {}
     pl = layers_raw.get("pipeline_layers") or {}
+
+    if args.export_public_demo is not None:
+        lfilter = [x.strip() for x in args.layers.split(",") if x.strip()] if args.layers else None
+        idx_path, bad_links = export_public_demo(
+            output_root=args.output_root,
+            export_dir=args.export_public_demo,
+            models_cfg=models_cfg,
+            regions=regions,
+            pl=pl,
+            pal_sources=pal_sources,
+            layers_filter=lfilter,
+            max_png_hours=args.max_png_hours,
+        )
+        print(f"Exported {idx_path} (bad_links={len(bad_links)})")
+        for bl in bad_links:
+            print(f"  BAD_LINK: {bl}")
+        return
 
     reports: List[Dict[str, Any]] = []
     if args.mode == "docker":

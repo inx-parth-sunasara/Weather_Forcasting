@@ -93,7 +93,7 @@ services:
     volumes:
       - raw_cache:/app/data/raw
       - state_data:/app/data/state
-      - output_cache:/app/data/output
+      - ./data/output:/app/data/output
 
   worker:
     image: weather-forecasting-pipeline-scheduler:latest
@@ -120,7 +120,7 @@ services:
     volumes:
       - raw_cache:/app/data/raw
       - state_data:/app/data/state
-      - output_cache:/app/data/output
+      - ./data/output:/app/data/output
 
   viewer:
     image: nginx:alpine
@@ -158,7 +158,7 @@ services:
     volumes:
       - raw_cache:/app/data/raw
       - state_data:/app/data/state
-      - output_cache:/app/data/output
+      - ./data/output:/app/data/output
 
   celery-beat:
     image: weather-forecasting-pipeline-scheduler:latest
