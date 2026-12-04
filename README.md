@@ -18,11 +18,23 @@ weather-forecasting-pipeline/
 │       ├── outputs/        # PNG stills, looping GIFs, comparisons
 │       ├── storage/        # Pluggable storage (Local disk -> AWS S3)
 │       └── orchestration/  # Pipeline runner, task scheduling, manifests
-├── scripts/                # Entrypoint CLI scripts (run_gfs.py, run_hrrr.py, run_pipeline.py)
+├── scripts/                # Production CLI entrypoints (see below)
+├── tools/                  # Developer diagnostic, palette, and parity tools
+├── deploy/                 # Nginx viewer and S3 lifecycle configs
 ├── tests/                  # Unit and integration test suites
-├── data/                   # Raw subsets, processed data, generated output artifacts
+├── data/                   # Local raw GRIB cache, outputs, state, and review (gitignored)
 └── docs/                   # Architectural guides, data source docs, new model onboarding
 ```
+
+## Production Scripts (`scripts/`)
+
+- `scripts/run_latest.py`: Main pipeline CLI to download, render PNGs, build GIF/MP4 loops, and publish latest/archive outputs.
+- `scripts/run_scheduler.py`: Continuous/one-shot cycle scheduler dispatching frame & loop jobs via local, RQ, or Celery queues.
+- `scripts/run_status.py`: Inspect live queue/storage/scheduler state and write `data/review/run_report.csv`.
+- `scripts/run_cleanup.py`: Apply 3-day retention, verified archiving, and raw GRIB cache pruning.
+- `scripts/build_report.py`: Generate the QA report page (`data/review/demo.html` + `thumbs/`) using `scripts/demo_report.py`.
+- `scripts/healthcheck.py`: Container healthcheck validating scheduler heartbeat freshness.
+- `scripts/apply_s3_lifecycle.py`: Apply `deploy/s3_lifecycle.json` rules to an S3/MinIO bucket.
 
 ## Supported Models (Initial Implementation)
 
@@ -54,9 +66,7 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 
-# Run GFS pipeline
-python scripts/run_gfs.py --forecast-hours 0,6,12 --region CONUS
-
-# Run HRRR pipeline
-python scripts/run_hrrr.py --forecast-hours 0,1,2 --region CONUS
+# Run GFS / HRRR smoke pipeline
+python scripts/run_latest.py --model gfs --profile smoke --mode verify
+python scripts/run_latest.py --model hrrr --profile smoke --mode verify
 ```

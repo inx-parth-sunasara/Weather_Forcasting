@@ -29,6 +29,9 @@ wheels/
 venv/
 ENV/
 
+# Archived one-off scripts (kept locally, not tracked)
+scripts/archive/
+
 # Data, raw GRIBs, caches, and demo outputs (never track large artifacts)
 data/
 data/raw*/

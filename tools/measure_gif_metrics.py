@@ -2,7 +2,7 @@ from PIL import Image
 from pathlib import Path
 import numpy as np
 
-ROOT = Path("/Users/inx-user2/Projects/weather-forecasting-pipeline")
+ROOT = Path(__file__).resolve().parents[1]
 frames_dir = ROOT / "data" / "output" / "gfs" / "temperature_2m" / "CONUS" / "single" / "20261124_06z"
 frame_files = sorted(list(frames_dir.glob("f*.png")))
 
