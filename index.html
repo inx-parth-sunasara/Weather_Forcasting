@@ -71,14 +71,7 @@
   </label>
   <div style="display:flex; gap:6px; align-items:flex-end; margin-top:14px;">
     <button id="prevBtn" type="button">&larr; Prev</button>
-    <button id="playBtn" type="button" class="primary">Play</button>
     <button id="nextBtn" type="button">Next &rarr;</button>
-    <select id="speedSelect" title="Playback Speed">
-      <option value="1200">0.5x</option>
-      <option value="600" selected>1x</option>
-      <option value="300">2x</option>
-      <option value="150">4x</option>
-    </select>
   </div>
 </section>
 
@@ -328,24 +321,10 @@
   function stopPlay() {
     if (state.timer) { clearInterval(state.timer); state.timer = null; }
     state.playing = false;
-    el('playBtn').textContent = 'Play';
   }
 
   el('prevBtn').onclick = () => { stopPlay(); step(-1); };
   el('nextBtn').onclick = () => { stopPlay(); step(1); };
-  el('playBtn').onclick = () => {
-    if (state.playing) {
-      stopPlay();
-    } else {
-      state.playing = true;
-      el('playBtn').textContent = 'Pause';
-      const ms = parseInt(el('speedSelect').value, 10) || 600;
-      state.timer = setInterval(() => step(1), ms);
-    }
-  };
-  el('speedSelect').onchange = () => {
-    if (state.playing) { stopPlay(); el('playBtn').click(); }
-  };
   el('refreshBtn').onclick = () => loadAll(true);
 
   loadAll(false);
