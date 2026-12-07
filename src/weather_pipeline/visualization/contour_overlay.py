@@ -173,6 +173,13 @@ class ContourOverlay:
         v_wind: Optional[np.ndarray] = None,
         draw_hl: bool = False,
         barb_step: int = 12,
+        draw_barbs: bool = True,
+        draw_streamlines: bool = False,
+        streamline_density: Tuple[float, float] = (2.0, 2.0),
+        streamline_color: str = "royalblue",
+        streamline_linewidth: float = 1.0,
+        speed_values: Optional[np.ndarray] = None,
+        speed_contour_levels: Optional[List[float]] = None,
         smooth_sigma: float = 1.8,
         smooth_passes: int = 0,
         hl_min_separation_km: float = 800.0,
@@ -306,23 +313,66 @@ class ContourOverlay:
                             transform=ccrs.PlateCarree(), zorder=5)
             ax.clabel(cs, levels=levels, inline=True, inline_spacing=4, fmt="%d", fontsize=7.5, colors="#111111")
 
-        if u_wind is not None and v_wind is not None:
+        if speed_values is not None and speed_contour_levels:
+            c_step = max(1, speed_values.shape[0] // 260)
+            spd_c = speed_values[::c_step, ::c_step]
+            lons_c = lons[::c_step, ::c_step] if lons.ndim == 2 else lons[::c_step]
+            lats_c = lats[::c_step, ::c_step] if lats.ndim == 2 else lats[::c_step]
+            cs_spd = ax.contour(
+                lons_c, lats_c, spd_c, levels=speed_contour_levels,
+                colors="white", linewidths=0.3, transform=ccrs.PlateCarree(), zorder=5,
+            )
+            ax.clabel(cs_spd, inline=True, inline_spacing=0, fontsize=7.5, fmt="%1.0f", colors="black")
+
+        if u_wind is not None and v_wind is not None and (draw_barbs or draw_streamlines):
             from ..processing.grib_reader import GribReader
             u_rot, v_rot = GribReader.rotate_uv_to_earth(u_wind, v_wind, lons, grid_proj=grid_proj)
-            # Convert m/s to knots (* 1.94384)
-            u_kt = u_rot * 1.94384
-            v_kt = v_rot * 1.94384
-            if lons.ndim == 1 and lats.ndim == 1:
-                LONS, LATS = np.meshgrid(lons, lats)
-            else:
-                LONS, LATS = lons, lats
-            ax.barbs(
-                LONS[::barb_step, ::barb_step], LATS[::barb_step, ::barb_step],
-                u_kt[::barb_step, ::barb_step], v_kt[::barb_step, ::barb_step],
-                length=5.0, linewidth=0.55, color="#111111",
-                sizes=dict(emptybarb=0.05, spacing=0.18, height=0.4),
-                transform=ccrs.PlateCarree(), zorder=6,
-            )
+            if draw_streamlines:
+                bounds = region_cfg["bounds"]
+                if lons.ndim == 2 or lats.ndim == 2:
+                    from scipy.spatial import cKDTree
+                    lon_reg = np.linspace(float(bounds["lon_min"]), float(bounds["lon_max"]), 180)
+                    lat_reg = np.linspace(float(bounds["lat_min"]), float(bounds["lat_max"]), 110)
+                    L_reg, A_reg = np.meshgrid(lon_reg, lat_reg)
+                    pts_src = np.column_stack([lons.ravel(), lats.ravel()])
+                    tree = cKDTree(pts_src)
+                    dist, idx = tree.query(np.column_stack([L_reg.ravel(), A_reg.ravel()]))
+                    u_reg = u_rot.ravel()[idx].reshape(L_reg.shape)
+                    v_reg = v_rot.ravel()[idx].reshape(L_reg.shape)
+                    max_d = 0.25
+                    oob = dist.reshape(L_reg.shape) > max_d
+                    u_reg = np.where(oob, np.nan, u_reg)
+                    v_reg = np.where(oob, np.nan, v_reg)
+                    x_s, y_s, u_s, v_s = lon_reg, lat_reg, u_reg, v_reg
+                else:
+                    x_s, y_s, u_s, v_s = lons, lats, u_rot, v_rot
+                    if y_s.size > 1 and y_s[1] < y_s[0]:
+                        y_s = y_s[::-1]
+                        u_s = u_s[::-1, :]
+                        v_s = v_s[::-1, :]
+                ax.streamplot(
+                    x_s, y_s, u_s, v_s,
+                    density=list(streamline_density),
+                    linewidth=float(streamline_linewidth),
+                    color=streamline_color,
+                    transform=ccrs.PlateCarree(),
+                    zorder=6,
+                )
+            if draw_barbs:
+                # Convert m/s to knots (* 1.94384)
+                u_kt = u_rot * 1.94384
+                v_kt = v_rot * 1.94384
+                if lons.ndim == 1 and lats.ndim == 1:
+                    LONS, LATS = np.meshgrid(lons, lats)
+                else:
+                    LONS, LATS = lons, lats
+                ax.barbs(
+                    LONS[::barb_step, ::barb_step], LATS[::barb_step, ::barb_step],
+                    u_kt[::barb_step, ::barb_step], v_kt[::barb_step, ::barb_step],
+                    length=5.0, linewidth=0.55, color="#111111",
+                    sizes=dict(emptybarb=0.05, spacing=0.18, height=0.4),
+                    transform=ccrs.PlateCarree(), zorder=6,
+                )
 
         fig.canvas.draw()
         if mslp_lbl_texts:

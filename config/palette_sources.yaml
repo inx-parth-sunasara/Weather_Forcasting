@@ -31,6 +31,10 @@ palettes:
     source: pivotal
     reference_file: null
     status: PENDING_REFERENCE
+  wind_upper_client:
+    source: client_code
+    reference_file: data/reference/client_code/wind_300mb (1).py
+    status: CLIENT_CODE
   pwat_pivotal:
     source: pivotal
     reference_file: null

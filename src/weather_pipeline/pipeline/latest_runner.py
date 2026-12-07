@@ -110,8 +110,9 @@ def required_queries_for_layer_hour(
         qs.extend([
             {"var": "UGRD", "level": lvl, "tag": "UGRD"},
             {"var": "VGRD", "level": lvl, "tag": "VGRD"},
-            {"var": "HGT", "level": lvl, "tag": "HGT"},
         ])
+        if lcfg.get("style") != "client_streamlines":
+            qs.append({"var": "HGT", "level": lvl, "tag": "HGT"})
     elif kind == "rh_mean":
         for lvl in lcfg["levels"]:
             qs.append({"var": "RH", "level": lvl, "tag": "RH"})
@@ -967,14 +968,31 @@ def _render_frame_task(job: Dict[str, Any]) -> Dict[str, Any]:
         lv = lcfg["level"]
         u, lats, lons, meta = GribReader.read_message(hour_paths[h][("UGRD", lv, None)], 1, lat_b, lon_b)
         v, _, _, _ = GribReader.read_message(hour_paths[h][("VGRD", lv, None)], 1, lat_b, lon_b)
-        hgt, _, _, _ = GribReader.read_message(hour_paths[h][("HGT", lv, None)], 1, lat_b, lon_b)
         vals = np.sqrt(u ** 2 + v ** 2) * 1.94384
-        vec_im = ContourOverlay.render_overlay_rgba(
-            reg_cfg, lons=lons, lats=lats, height_values=hgt,
-            height_interval=float(lcfg.get("height_interval", 12.0)),
-            u_wind=u, v_wind=v, barb_step=int(lcfg.get("barb_step", 12)),
-            grid_proj=meta.get("grid_proj"),
-        )
+        if lcfg.get("style") == "client_streamlines":
+            spd_lvls = [10] + list(range(20, 260, 5))
+            vec_im = ContourOverlay.render_overlay_rgba(
+                reg_cfg, lons=lons, lats=lats,
+                u_wind=u, v_wind=v,
+                draw_barbs=False,
+                draw_streamlines=True,
+                streamline_density=(2.0, 2.0),
+                streamline_color="royalblue",
+                streamline_linewidth=1.0,
+                speed_values=vals,
+                speed_contour_levels=spd_lvls,
+                grid_proj=meta.get("grid_proj"),
+            )
+        else:
+            hgt, _, _, _ = GribReader.read_message(hour_paths[h][("HGT", lv, None)], 1, lat_b, lon_b)
+            bstep_cfg = lcfg.get("barb_step", 12)
+            bstep = int(bstep_cfg[model]) if isinstance(bstep_cfg, dict) else int(bstep_cfg)
+            vec_im = ContourOverlay.render_overlay_rgba(
+                reg_cfg, lons=lons, lats=lats, height_values=hgt,
+                height_interval=float(lcfg.get("height_interval", 12.0)),
+                u_wind=u, v_wind=v, barb_step=bstep,
+                grid_proj=meta.get("grid_proj"),
+            )
     elif kind == "pwat_mslp":
         mslp_v = lcfg["mslp_var"][model]
         pw, lats, lons, meta = GribReader.read_message(hour_paths[h][(lcfg["var"], lcfg["level"], None)], 1, lat_b, lon_b)

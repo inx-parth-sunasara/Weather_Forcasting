@@ -349,26 +349,14 @@ pipeline_layers:
   wind_200mb:
     kind: upper_wind
     level: 200 mb
-    colortable: wind_upper_pivotal
+    colortable: wind_upper_client
+    style: client_streamlines
+    status: CLIENT_CODE
     title: '{model_display} 200 MB HEIGHT [dam] & WIND [kt]'
-    cbar_ticks:
-    - 50
-    - 60
-    - 70
-    - 80
-    - 90
-    - 100
-    - 110
-    - 120
-    - 130
-    - 140
-    - 150
-    - 160
-    - 170
+    cbar_ticks: [20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200, 210, 220, 230, 240, 250, 260]
     cbar_label: kt
     under_white: true
     height_interval: 12.0
-    barb_step: 12
     hours:
       gfs:
         start: 0
@@ -378,26 +366,14 @@ pipeline_layers:
     kind: upper_wind
     level: 300 mb
     hrrr_stream: wrfprs
-    colortable: wind_upper_pivotal
+    colortable: wind_upper_client
+    style: client_streamlines
+    status: CLIENT_CODE
     title: '{model_display} 300 MB HEIGHT [dam] & WIND [kt]'
-    cbar_ticks:
-    - 50
-    - 60
-    - 70
-    - 80
-    - 90
-    - 100
-    - 110
-    - 120
-    - 130
-    - 140
-    - 150
-    - 160
-    - 170
+    cbar_ticks: [20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200, 210, 220, 230, 240, 250, 260]
     cbar_label: kt
     under_white: true
     height_interval: 12.0
-    barb_step: 12
     hours:
       gfs:
         start: 0
@@ -1030,38 +1006,50 @@ pipeline_layers:
     level: 850 mb
     units_conversion: ms_to_kt (* 1.94384)
     palette_family: WIND_UPPER_KT
-    colortable: tmp_WIND_UPPER_KT
+    colortable: wind_upper_client
+    style: client_streamlines
+    under_white: true
+    cbar_label: kt
     forecast_hours_ref: models.yaml
-    cbar_ticks: from_sidecar
-    status: AWAITING_BAR
+    cbar_ticks: [20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200, 210, 220, 230, 240, 250, 260]
+    status: CLIENT_CODE
   wind_700mb:
     kind: upper_wind
     level: 700 mb
     units_conversion: ms_to_kt (* 1.94384)
     palette_family: WIND_UPPER_KT
-    colortable: tmp_WIND_UPPER_KT
+    colortable: wind_upper_client
+    style: client_streamlines
+    under_white: true
+    cbar_label: kt
     forecast_hours_ref: models.yaml
-    cbar_ticks: from_sidecar
-    status: AWAITING_BAR
+    cbar_ticks: [20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200, 210, 220, 230, 240, 250, 260]
+    status: CLIENT_CODE
   wind_500mb:
     kind: upper_wind
     level: 500 mb
     units_conversion: ms_to_kt (* 1.94384)
     palette_family: WIND_UPPER_KT
-    colortable: tmp_WIND_UPPER_KT
+    colortable: wind_upper_client
+    style: client_streamlines
+    under_white: true
+    cbar_label: kt
     forecast_hours_ref: models.yaml
-    cbar_ticks: from_sidecar
-    status: AWAITING_BAR
+    cbar_ticks: [20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200, 210, 220, 230, 240, 250, 260]
+    status: CLIENT_CODE
   wind_250mb:
     kind: upper_wind
     level: 250 mb
     hrrr_stream: wrfprs
     units_conversion: ms_to_kt (* 1.94384)
     palette_family: WIND_UPPER_KT
-    colortable: tmp_WIND_UPPER_KT
+    colortable: wind_upper_client
+    style: client_streamlines
+    under_white: true
+    cbar_label: kt
     forecast_hours_ref: models.yaml
-    cbar_ticks: from_sidecar
-    status: AWAITING_BAR
+    cbar_ticks: [20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200, 210, 220, 230, 240, 250, 260]
+    status: CLIENT_CODE
   cape_sfc:
     kind: scalar
     var: CAPE
