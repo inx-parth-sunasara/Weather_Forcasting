@@ -1546,3 +1546,28 @@ pipeline_layers:
     cbar_ticks: from_sidecar
     forecast_hours_ref: models.yaml
     status: AWAITING_BAR
+  snowfall:
+    kind: snowfall_total
+    method: ten_to_one
+    colortable: tmp_SNOWFALL_IN
+    title: '{model_display} TOTAL SNOWFALL (10:1 ratio) [in]'
+    cbar_ticks: [0.1, 1, 2, 3, 4, 6, 8, 10, 12, 16, 20, 24, 30, 36, 48, 60]
+    cbar_label: in
+    under_white: true
+    allow_uniform_f000: true
+    sparse: true
+    forecast_hours_ref: models.yaml
+    hrrr_wired: true
+    status: PENDING_CLIENT_CONFIRMATION
+  snowfall_24h:
+    kind: snowfall_window
+    window_hours: 24
+    method: ten_to_one
+    colortable: tmp_SNOWFALL_IN
+    title: '{model_display} 24-H SNOWFALL (10:1 ratio) [in]'
+    cbar_ticks: [0.1, 1, 2, 3, 4, 6, 8, 10, 12, 16, 20, 24, 30, 36, 48, 60]
+    cbar_label: in
+    under_white: true
+    sparse: true
+    forecast_hours_ref: models.yaml
+    status: PENDING_CLIENT_CONFIRMATION

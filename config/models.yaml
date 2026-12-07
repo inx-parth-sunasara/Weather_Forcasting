@@ -78,6 +78,8 @@ models:
     - mslp
     - temp_700_wind_mslp
     - temp_850_wind_mslp
+    - snowfall
+    - snowfall_24h
     sources:
       primary:
         type: aws_s3
@@ -259,6 +261,7 @@ models:
     - mslp
     - precip_total
     - precip_mslp
+    - snowfall
     sources:
       primary:
         type: aws_s3

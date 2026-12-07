@@ -127,6 +127,23 @@ def required_queries_for_layer_hour(
             qs.append({"var": "APCP", "level": "surface", "ftime": apcp_total_ftime(hour), "tag": "APCP_TOTAL"})
         else:
             qs.append({"var": "TMP", "level": "2 m above ground", "tag": "TMP"})
+    elif kind == "snowfall_total":
+        if hour > 0:
+            if str(lcfg.get("method", "ten_to_one")) == "asnow":
+                qs.append({"var": "ASNOW", "level": "surface", "ftime": apcp_total_ftime(hour), "tag": "ASNOW_TOTAL"})
+            else:
+                qs.append({"var": "APCP", "level": "surface", "ftime": apcp_total_ftime(hour), "tag": "APCP_TOTAL"})
+                qs.append({"var": "CSNOW", "level": "surface", "tag": "CSNOW"})
+        else:
+            qs.append({"var": "TMP", "level": "2 m above ground", "tag": "TMP"})
+    elif kind == "snowfall_window":
+        win = int(lcfg["window_hours"])
+        if hour >= win:
+            qs.append({"var": "APCP", "level": "surface", "ftime": apcp_total_ftime(hour), "tag": "APCP_TOTAL"})
+            qs.append({"var": "CSNOW", "level": "surface", "tag": "CSNOW"})
+        if hour > win:
+            qs.append({"__extra_hour": hour - win, "var": "APCP", "level": "surface",
+                       "ftime": apcp_total_ftime(hour - win), "tag": "APCP_TOTAL"})
     elif kind == "mslp_only":
         mslp_v = lcfg["mslp_var"][model]
         qs.append({"var": mslp_v, "level": lcfg["mslp_level"], "tag": mslp_v})
@@ -274,7 +291,7 @@ def get_model_layer_plan(
         kind_i = lcfg_i.get("kind")
         if kind_i == "mslp_change_24h":
             hrs = [h for h in hrs if h >= 24]
-        elif kind_i == "qpf_window":
+        elif kind_i in ("qpf_window", "snowfall_window"):
             win_h = int(lcfg_i.get("window_hours", 0))
             hrs = [h for h in hrs if h >= win_h]
         elif kind_i == "qpf_step_1h":
@@ -870,7 +887,7 @@ def _required_hours_for_frame(model: str, lcfg: Dict[str, Any], h: int) -> List[
     kind = lcfg["kind"]
     if kind == "qpf_total" and h == 0:
         return [0]
-    if kind == "qpf_window":
+    if kind in ("qpf_window", "snowfall_window"):
         win = int(lcfg["window_hours"])
         return [h, h - win] if h > win else [h]
     if kind == "mslp_change_24h" and h >= 24:
@@ -1071,6 +1088,28 @@ def _render_frame_task(job: Dict[str, Any]) -> Dict[str, Any]:
         else:
             prev, _, _, _ = GribReader.read_message(hour_paths[h - win][("APCP", "surface", apcp_total_ftime(h - win))], 1, lat_b, lon_b)
             vals = np.clip((cur - prev) / 25.4, 0.0, None)
+    elif kind == "snowfall_total":
+        if h == 0:
+            ref_p = next(iter(hour_paths[0].values()))
+            u0, lats, lons, meta = GribReader.read_message(ref_p, 1, lat_b, lon_b)
+            vals = np.zeros_like(u0)
+        elif str(lcfg.get("method", "ten_to_one")) == "asnow":
+            asnow, lats, lons, meta = GribReader.read_message(hour_paths[h][("ASNOW", "surface", apcp_total_ftime(h))], 1, lat_b, lon_b)
+            vals = np.clip(asnow * 39.3701, 0.0, None)
+        else:
+            ap, lats, lons, meta = GribReader.read_message(hour_paths[h][("APCP", "surface", apcp_total_ftime(h))], 1, lat_b, lon_b)
+            csnow, _, _, _ = GribReader.read_message(hour_paths[h][("CSNOW", "surface", None)], 1, lat_b, lon_b)
+            vals = np.where(csnow > 0.5, np.clip(ap / 25.4, 0.0, None) * 10.0, 0.0)
+    elif kind == "snowfall_window":
+        win = int(lcfg["window_hours"])
+        cur, lats, lons, meta = GribReader.read_message(hour_paths[h][("APCP", "surface", apcp_total_ftime(h))], 1, lat_b, lon_b)
+        csnow, _, _, _ = GribReader.read_message(hour_paths[h][("CSNOW", "surface", None)], 1, lat_b, lon_b)
+        if h <= win:
+            liq_in = np.clip(cur / 25.4, 0.0, None)
+        else:
+            prev, _, _, _ = GribReader.read_message(hour_paths[h - win][("APCP", "surface", apcp_total_ftime(h - win))], 1, lat_b, lon_b)
+            liq_in = np.clip((cur - prev) / 25.4, 0.0, None)
+        vals = np.where(csnow > 0.5, liq_in * 10.0, 0.0)
     elif kind == "heat_index":
         from ..processing.derived import apparent_temp_f, heat_index_f
         tk, lats, lons, meta = GribReader.read_message(hour_paths[h][("TMP", "2 m above ground", None)], 1, lat_b, lon_b)
