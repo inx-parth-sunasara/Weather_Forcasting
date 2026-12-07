@@ -301,6 +301,10 @@ palettes:
       captured_hour: f006
     client_approval: PENDING_EVIDENCE
     site: tidbits
+  tmp_MSLP_MB:
+    status: PLACEHOLDER
+    source: placeholder
+    reference_file: null
   tmp_PV_330K:
     status: TEMPORARY_COPY
     source: weathermodels.com

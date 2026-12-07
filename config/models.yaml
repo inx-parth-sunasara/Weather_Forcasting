@@ -253,6 +253,9 @@ models:
     - cloud_cover_total
     - ir_sat
     - smoke_colmd
+    - mslp
+    - precip_total
+    - precip_mslp
     sources:
       primary:
         type: aws_s3

@@ -122,8 +122,19 @@ def required_queries_for_layer_hour(
             {"var": lcfg["var"], "level": lcfg["level"], "tag": lcfg["var"]},
             {"var": mslp_v, "level": lcfg["mslp_level"], "tag": mslp_v},
         ])
-    elif kind == "qpf_total" and hour > 0:
-        qs.append({"var": "APCP", "level": "surface", "ftime": apcp_total_ftime(hour), "tag": "APCP_TOTAL"})
+    elif kind == "qpf_total":
+        if hour > 0:
+            qs.append({"var": "APCP", "level": "surface", "ftime": apcp_total_ftime(hour), "tag": "APCP_TOTAL"})
+        else:
+            qs.append({"var": "TMP", "level": "2 m above ground", "tag": "TMP"})
+    elif kind == "mslp_only":
+        mslp_v = lcfg["mslp_var"][model]
+        qs.append({"var": mslp_v, "level": lcfg["mslp_level"], "tag": mslp_v})
+    elif kind == "qpf_mslp":
+        mslp_v = lcfg["mslp_var"][model]
+        qs.append({"var": mslp_v, "level": lcfg["mslp_level"], "tag": mslp_v})
+        if hour > 0:
+            qs.append({"var": "APCP", "level": "surface", "ftime": apcp_total_ftime(hour), "tag": "APCP_TOTAL"})
     elif kind == "qpf_step_1h" and hour >= 1:
         qs.append({"var": "APCP", "level": "surface", "ftime": f"{hour - 1}-{hour} hour acc fcst", "tag": "APCP_1H"})
     elif kind == "qpf_window":
@@ -1010,6 +1021,30 @@ def _render_frame_task(job: Dict[str, Any]) -> Dict[str, Any]:
         else:
             ap, lats, lons, meta = GribReader.read_message(hour_paths[h][("APCP", "surface", apcp_total_ftime(h))], 1, lat_b, lon_b)
             vals = np.clip(ap / 25.4, 0.0, None)
+    elif kind == "mslp_only":
+        mslp_v = lcfg["mslp_var"][model]
+        mslp, lats, lons, meta = GribReader.read_message(hour_paths[h][(mslp_v, lcfg["mslp_level"], None)], 1, lat_b, lon_b)
+        vals = mslp / 100.0
+        vec_im = ContourOverlay.render_overlay_rgba(
+            reg_cfg, lons=lons, lats=lats, mslp_values=mslp,
+            draw_hl=bool(lcfg.get("draw_hl", True)),
+            smooth_sigma=float(lcfg["smooth_sigma"][model]),
+            grid_proj=meta.get("grid_proj"),
+        )
+    elif kind == "qpf_mslp":
+        mslp_v = lcfg["mslp_var"][model]
+        mslp, lats, lons, meta = GribReader.read_message(hour_paths[h][(mslp_v, lcfg["mslp_level"], None)], 1, lat_b, lon_b)
+        if h == 0:
+            vals = np.zeros_like(mslp)
+        else:
+            ap, _, _, _ = GribReader.read_message(hour_paths[h][("APCP", "surface", apcp_total_ftime(h))], 1, lat_b, lon_b)
+            vals = np.clip(ap / 25.4, 0.0, None)
+        vec_im = ContourOverlay.render_overlay_rgba(
+            reg_cfg, lons=lons, lats=lats, mslp_values=mslp,
+            draw_hl=bool(lcfg.get("draw_hl", True)),
+            smooth_sigma=float(lcfg["smooth_sigma"][model]),
+            grid_proj=meta.get("grid_proj"),
+        )
     elif kind == "qpf_step_1h":
         ap, lats, lons, meta = GribReader.read_message(hour_paths[h][("APCP", "surface", f"{h - 1}-{h} hour acc fcst")], 1, lat_b, lon_b)
         vals = np.clip(ap / 25.4, 0.0, None)

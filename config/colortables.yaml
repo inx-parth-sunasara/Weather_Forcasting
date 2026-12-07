@@ -813,6 +813,19 @@ colortables:
     - '#e8d252'
     - '#c4962e'
     - '#a05a0a'
+  tmp_MSLP_MB:
+    name: Mean Sea Level Pressure Placeholder (mb)
+    unit: mb
+    stops:
+    - [960, '#6b007b']
+    - [976, '#3b4cc0']
+    - [992, '#7396f5']
+    - [1004, '#b8d0f8']
+    - [1012, '#f7f7f7']
+    - [1020, '#f7cbb8']
+    - [1028, '#e8765c']
+    - [1040, '#b40426']
+    - [1048, '#67001f']
   mslp:
     name: Mean Sea Level Pressure Contours
     unit: hPa

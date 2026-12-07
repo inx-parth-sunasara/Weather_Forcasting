@@ -1470,3 +1470,38 @@ pipeline_layers:
     - 9000
     cbar_label: m
     status: TEMPORARY_COPY
+  mslp:
+    kind: mslp_only
+    mslp_var:
+      gfs: PRMSL
+      hrrr: MSLMA
+    mslp_level: mean sea level
+    draw_hl: true
+    smooth_sigma:
+      gfs: 1.8
+      hrrr: 6.0
+    colortable: tmp_MSLP_MB
+    title: '{model_display} MEAN SEA LEVEL PRESSURE [mb]'
+    cbar_ticks: [960, 976, 992, 1004, 1012, 1020, 1028, 1040, 1048]
+    cbar_label: mb
+    forecast_hours_ref: models.yaml
+    status: PLACEHOLDER
+  precip_mslp:
+    kind: qpf_mslp
+    mslp_var:
+      gfs: PRMSL
+      hrrr: MSLMA
+    mslp_level: mean sea level
+    draw_hl: true
+    smooth_sigma:
+      gfs: 1.8
+      hrrr: 6.0
+    colortable: qpf_pivotal
+    title: '{model_display} TOTAL PRECIPITATION [in] & MSLP [mb]'
+    cbar_ticks: [0.01, 0.1, 0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 10.0, 15.0]
+    cbar_label: in
+    under_white: true
+    allow_uniform_f000: true
+    forecast_hours_ref: models.yaml
+    hrrr_apcp_mode: cumulative APCP 0-h acc
+    hrrr_wired: true
