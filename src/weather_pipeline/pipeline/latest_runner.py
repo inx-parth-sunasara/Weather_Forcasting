@@ -135,6 +135,19 @@ def required_queries_for_layer_hour(
         qs.append({"var": mslp_v, "level": lcfg["mslp_level"], "tag": mslp_v})
         if hour > 0:
             qs.append({"var": "APCP", "level": "surface", "ftime": apcp_total_ftime(hour), "tag": "APCP_TOTAL"})
+    elif kind == "categorical_ptype":
+        for pv in lcfg.get("vars", ["CRAIN", "CSNOW", "CFRZR", "CICEP"]):
+            qs.append({"var": pv, "level": lcfg.get("level", "surface"), "tag": pv})
+        qs.append({"var": "PRATE", "level": lcfg.get("level", "surface"), "tag": "PRATE"})
+    elif kind == "temp_wind_mslp":
+        lv = lcfg["level"]
+        mslp_v = lcfg["mslp_var"][model]
+        qs.extend([
+            {"var": "TMP", "level": lv, "tag": "TMP"},
+            {"var": "UGRD", "level": lv, "tag": "UGRD"},
+            {"var": "VGRD", "level": lv, "tag": "VGRD"},
+            {"var": mslp_v, "level": lcfg["mslp_level"], "tag": mslp_v},
+        ])
     elif kind == "qpf_step_1h" and hour >= 1:
         qs.append({"var": "APCP", "level": "surface", "ftime": f"{hour - 1}-{hour} hour acc fcst", "tag": "APCP_1H"})
     elif kind == "qpf_window":
@@ -860,6 +873,8 @@ def _required_hours_for_frame(model: str, lcfg: Dict[str, Any], h: int) -> List[
     if kind == "qpf_window":
         win = int(lcfg["window_hours"])
         return [h, h - win] if h > win else [h]
+    if kind == "mslp_change_24h" and h >= 24:
+        return [h, h - 24]
     return [h]
 
 
@@ -1106,6 +1121,31 @@ def _render_frame_task(job: Dict[str, Any]) -> Dict[str, Any]:
         p_cur, lats, lons, meta = GribReader.read_message(hour_paths[h][("PRMSL", "mean sea level", None)], 1, lat_b, lon_b)
         p_prev, _, _, _ = GribReader.read_message(hour_paths[h - 24][("PRMSL", "mean sea level", None)], 1, lat_b, lon_b)
         vals = mslp_change_24h_hpa(p_cur, p_prev, forecast_hour=h)
+    elif kind == "categorical_ptype":
+        lv = lcfg.get("level", "surface")
+        crain, lats, lons, meta = GribReader.read_message(hour_paths[h][("CRAIN", lv, None)], 1, lat_b, lon_b)
+        csnow, _, _, _ = GribReader.read_message(hour_paths[h][("CSNOW", lv, None)], 1, lat_b, lon_b)
+        cfrzr, _, _, _ = GribReader.read_message(hour_paths[h][("CFRZR", lv, None)], 1, lat_b, lon_b)
+        cicep, _, _, _ = GribReader.read_message(hour_paths[h][("CICEP", lv, None)], 1, lat_b, lon_b)
+        prate, _, _, _ = GribReader.read_message(hour_paths[h][("PRATE", lv, None)], 1, lat_b, lon_b)
+        has_ptype = (crain > 0.5) | (csnow > 0.5) | (cfrzr > 0.5) | (cicep > 0.5)
+        vals = np.where(has_ptype, np.clip(prate * 141.73228, 0.0, None), 0.0)
+    elif kind == "temp_wind_mslp":
+        lv = lcfg["level"]
+        mslp_v = lcfg["mslp_var"][model]
+        tk, lats, lons, meta = GribReader.read_message(hour_paths[h][("TMP", lv, None)], 1, lat_b, lon_b)
+        u, _, _, _ = GribReader.read_message(hour_paths[h][("UGRD", lv, None)], 1, lat_b, lon_b)
+        v, _, _, _ = GribReader.read_message(hour_paths[h][("VGRD", lv, None)], 1, lat_b, lon_b)
+        mslp, _, _, _ = GribReader.read_message(hour_paths[h][(mslp_v, lcfg["mslp_level"], None)], 1, lat_b, lon_b)
+        vals = UnitConverter.kelvin_to_celsius(tk)
+        bstep_cfg = lcfg.get("barb_step", 12)
+        bstep = int(bstep_cfg[model]) if isinstance(bstep_cfg, dict) else int(bstep_cfg)
+        vec_im = ContourOverlay.render_overlay_rgba(
+            reg_cfg, lons=lons, lats=lats, mslp_values=mslp,
+            u_wind=u, v_wind=v, draw_hl=bool(lcfg.get("draw_hl", True)),
+            barb_step=bstep, smooth_sigma=float(lcfg["smooth_sigma"][model]),
+            grid_proj=meta.get("grid_proj"),
+        )
     elif kind == "bulk_shear_0_6km":
         from ..processing.derived import bulk_shear_kt
         u5, lats, lons, meta = GribReader.read_message(hour_paths[h][("UGRD", "500 mb", None)], 1, lat_b, lon_b)

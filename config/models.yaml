@@ -75,6 +75,9 @@ models:
     - tropopause_theta
     - temp_adv_700mb
     - temp_adv_850mb
+    - mslp
+    - temp_700_wind_mslp
+    - temp_850_wind_mslp
     sources:
       primary:
         type: aws_s3

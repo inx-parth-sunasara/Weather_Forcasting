@@ -1268,6 +1268,9 @@ pipeline_layers:
     - 0.1
     - 0.25
     - 0.5
+    under_white: true
+    allow_uniform_f000: true
+    sparse: true
     status: TEMPORARY_COPY
   dswrf_sfc:
     kind: scalar
@@ -1505,3 +1508,41 @@ pipeline_layers:
     forecast_hours_ref: models.yaml
     hrrr_apcp_mode: cumulative APCP 0-h acc
     hrrr_wired: true
+  temp_700_wind_mslp:
+    kind: temp_wind_mslp
+    level: 700 mb
+    mslp_var:
+      gfs: PRMSL
+      hrrr: MSLMA
+    mslp_level: mean sea level
+    draw_hl: true
+    barb_step:
+      gfs: 12
+      hrrr: 50
+    smooth_sigma:
+      gfs: 1.8
+      hrrr: 6.0
+    colortable: tmp_T_UPPER_C
+    title: '{model_display} 700 MB TEMP [°C], WIND [kt] & MSLP [mb]'
+    cbar_ticks: from_sidecar
+    forecast_hours_ref: models.yaml
+    status: AWAITING_BAR
+  temp_850_wind_mslp:
+    kind: temp_wind_mslp
+    level: 850 mb
+    mslp_var:
+      gfs: PRMSL
+      hrrr: MSLMA
+    mslp_level: mean sea level
+    draw_hl: true
+    barb_step:
+      gfs: 12
+      hrrr: 50
+    smooth_sigma:
+      gfs: 1.8
+      hrrr: 6.0
+    colortable: tmp_T_UPPER_C
+    title: '{model_display} 850 MB TEMP [°C], WIND [kt] & MSLP [mb]'
+    cbar_ticks: from_sidecar
+    forecast_hours_ref: models.yaml
+    status: AWAITING_BAR
