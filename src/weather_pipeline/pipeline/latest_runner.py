@@ -39,6 +39,45 @@ from ..visualization.hafs_renderer import build_colortable_cmap_norm, open_first
 
 logger = get_logger(__name__)
 
+_WORKER_CFG_CACHE: Dict[Tuple[str, int], Tuple[Settings, Dict[str, Any], Dict[str, Any]]] = {}
+_WORKER_S3_CACHE: Dict[Tuple[str, str, str, str, str], Optional[S3StorageBackend]] = {}
+
+
+def _get_cached_configs(config_dir: Path) -> Tuple[Settings, Dict[str, Any], Dict[str, Any]]:
+    """Cache parsed Settings, pipeline_layers, and raw settings.yaml per worker process."""
+    cdir = Path(config_dir).resolve()
+    mtimes = []
+    for fn in ("settings.yaml", "models.yaml", "layers.yaml", "colortables.yaml", "regions.yaml", "branding.yaml"):
+        p = cdir / fn
+        if p.exists():
+            mtimes.append(p.stat().st_mtime_ns)
+    key = (str(cdir), max(mtimes) if mtimes else 0)
+    if key in _WORKER_CFG_CACHE:
+        return _WORKER_CFG_CACHE[key]
+    s = load_config(cdir)
+    pl = load_pipeline_layers(cdir)
+    raw_scfg = yaml.safe_load((cdir / "settings.yaml").read_text(encoding="utf-8")) or {}
+    if len(_WORKER_CFG_CACHE) >= 4:
+        _WORKER_CFG_CACHE.clear()
+    _WORKER_CFG_CACHE[key] = (s, pl, raw_scfg)
+    return s, pl, raw_scfg
+
+
+def _get_cached_s3_backend(raw_settings_cfg: Dict[str, Any]) -> Optional[S3StorageBackend]:
+    """Cache S3StorageBackend (boto3 client) per worker process."""
+    st = raw_settings_cfg.get("storage") or {}
+    s3c = st.get("s3") or {}
+    key = (
+        str(os.environ.get("STORAGE_BACKEND") or st.get("backend") or "local"),
+        str(os.environ.get("S3_BUCKET") or s3c.get("bucket") or ""),
+        str(os.environ.get("AWS_ENDPOINT_URL") or s3c.get("endpoint_url") or ""),
+        str(os.environ.get("S3_PREFIX") or s3c.get("prefix") or ""),
+        str(os.environ.get("AWS_REGION") or s3c.get("region") or ""),
+    )
+    if key not in _WORKER_S3_CACHE:
+        _WORKER_S3_CACHE[key] = build_s3_backend_from_settings(raw_settings_cfg)
+    return _WORKER_S3_CACHE[key]
+
 
 def load_pipeline_layers(config_dir: Path) -> Dict[str, Any]:
     """Load `pipeline_layers` section from config/layers.yaml."""
@@ -1451,8 +1490,7 @@ def build_execution_plan(
         multiplied by `storms_per_cycle` (`max_storms_per_cycle` in models.yaml).
     CPU seconds/frame are assumed estimates from benchmark runs.
     """
-    settings = load_config(project_root / "config")
-    pipeline_layers = load_pipeline_layers(project_root / "config")
+    settings, pipeline_layers, _ = _get_cached_configs(project_root / "config")
     eff_max_h = max_hour if mode == "verify" else None
     plan_rows: List[Dict[str, Any]] = []
     total_pngs = 0
@@ -1608,8 +1646,7 @@ def run_latest(
             raise RuntimeError(f"Another run_latest.py instance is already running ({lock_path})") from e
 
     try:
-        settings = load_config(project_root / "config")
-        pipeline_layers = load_pipeline_layers(project_root / "config")
+        settings, pipeline_layers, raw_settings_cfg = _get_cached_configs(project_root / "config")
         if not dry_run and not in_process and "CONUS_mercator" in settings.regions:
             from ..visualization.fast_renderer import verify_projection_and_overlays
             verify_projection_and_overlays(settings.regions)
@@ -1638,8 +1675,7 @@ def run_latest(
         free_gb = disk.free / (1024 ** 3)
         retention_cfg = (yaml.safe_load((project_root / "config" / "models.yaml").read_text(encoding="utf-8")) or {}).get("retention", {})
         ret_preview = RetentionManager.cleanup_outputs(eff_output_root, retention_cfg, dry_run=True)
-        raw_settings_cfg = yaml.safe_load((project_root / "config" / "settings.yaml").read_text(encoding="utf-8")) or {}
-        s3_backend = build_s3_backend_from_settings(raw_settings_cfg) if (mode == "full" and not dry_run) else None
+        s3_backend = _get_cached_s3_backend(raw_settings_cfg) if (mode == "full" and not dry_run) else None
 
         results: List[Dict[str, Any]] = []
         est_mb_total = 0.0
