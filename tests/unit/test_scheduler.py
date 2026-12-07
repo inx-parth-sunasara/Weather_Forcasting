@@ -152,16 +152,18 @@ def test_scheduler_retention_keeps_latest_pointer(tmp_path: Path) -> None:
     proj = _make_isolated_project(tmp_path)
     out_root = tmp_path / "output"
     tdir = out_root / "hrrr" / "temperature_2m" / "CONUS_hrrr" / "single"
-    for cyc in ("20261201_00z", "20261201_06z", "20261201_12z", "20261201_18z", "20261202_00z", "20261202_06z"):
+    for cyc in ("20261128_00z", "20261128_06z", "20261201_00z", "20261201_12z", "20261202_00z", "20261202_06z"):
         (tdir / cyc).mkdir(parents=True)
+        (tdir / cyc / "f000.png").write_bytes(b"PNG")
     # Point latest.json to the oldest cycle to prove it is never deleted
-    (tdir / "latest.json").write_text(json.dumps({"run_id": "20261201_00z"}))
+    (tdir / "latest.json").write_text(json.dumps({"run_id": "20261128_00z"}))
 
     runner = SchedulerRunner(project_root=proj)
     pruned = runner.prune_local_cycles("hrrr", out_root, dry_run=False)
-    assert (tdir / "20261201_00z").exists()
+    assert (tdir / "20261128_00z").exists()
     assert len(pruned) == 1
-    assert not (tdir / "20261201_06z").exists()
+    assert not (tdir / "20261128_06z").exists()
+    assert (proj / "data" / "archive" / "hrrr" / "temperature_2m" / "CONUS_hrrr" / "single" / "20261128_06z" / "f000.png").exists()
 
 
 def test_scheduler_healthcheck_ok_and_stale(tmp_path: Path) -> None:

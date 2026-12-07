@@ -6,8 +6,9 @@ import json
 import re
 import shutil
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Dict, Any, List, Optional, Set
+from typing import Callable, Dict, Any, List, Optional, Set, Tuple
 
 from .local_storage import LocalStorageBackend
 from ..core.logging import get_logger
@@ -17,14 +18,25 @@ logger = get_logger(__name__)
 RUN_DIR_RE = re.compile(r"^\d{8}_\d{2}z$")
 
 
-def _dir_size_bytes(path: Path) -> int:
+def _dir_stats(path: Path) -> Tuple[int, int]:
     if path.is_file():
-        return path.stat().st_size
+        return 1, path.stat().st_size
+    count = 0
     total = 0
     for p in path.rglob("*"):
         if p.is_file():
+            count += 1
             total += p.stat().st_size
-    return total
+    return count, total
+
+
+def _parse_cycle_dt(run_id: str) -> Optional[datetime]:
+    if not RUN_DIR_RE.match(run_id):
+        return None
+    try:
+        return datetime.strptime(run_id, "%Y%m%d_%Hz").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
 
 
 class RetentionManager:
@@ -76,6 +88,55 @@ class RetentionManager:
             return not any(run_dir.glob("*.png"))
         return False
 
+    @staticmethod
+    def _get_keep_days(
+        retention_cfg: Dict[str, Any],
+        model: str,
+        default_days: float = 3.0,
+    ) -> float:
+        model_cfg = retention_cfg.get("models", {}).get(model, {})
+        if "days" in model_cfg:
+            return float(model_cfg["days"])
+        if "default_days" in retention_cfg:
+            return float(retention_cfg["default_days"])
+        return float(default_days)
+
+    @staticmethod
+    def _has_legacy_counts(retention_cfg: Dict[str, Any], model: str, output_type: str) -> bool:
+        model_cfg = retention_cfg.get("models", {}).get(model, {})
+        default_cfg = retention_cfg.get("default", {})
+        return output_type in model_cfg or output_type in default_cfg
+
+    @classmethod
+    def _archive_and_verify(
+        cls,
+        src: Path,
+        archive_dest: Path,
+        copy_fn: Optional[Callable[[Path, Path], None]] = None,
+    ) -> Tuple[bool, int, int]:
+        """Copy src to archive_dest and verify exact file count and byte total before deletion."""
+        src_count, src_bytes = _dir_stats(src)
+        try:
+            if copy_fn is not None:
+                copy_fn(src, archive_dest)
+            else:
+                archive_dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copytree(src, archive_dest, dirs_exist_ok=True)
+        except Exception as exc:
+            logger.warning("Archive copy failed for %s: %s", src, exc)
+            return False, src_count, src_bytes
+
+        if not archive_dest.exists():
+            return False, src_count, src_bytes
+        dst_count, dst_bytes = _dir_stats(archive_dest)
+        if dst_count != src_count or dst_bytes != src_bytes:
+            logger.warning(
+                "Archive verification mismatch for %s: src=(%d, %dB) vs dst=(%d, %dB)",
+                src, src_count, src_bytes, dst_count, dst_bytes,
+            )
+            return False, src_count, src_bytes
+        return True, src_count, src_bytes
+
     @classmethod
     def cleanup_outputs(
         cls,
@@ -83,15 +144,21 @@ class RetentionManager:
         retention_cfg: Optional[Dict[str, Any]] = None,
         keep_runs: Optional[int] = None,
         dry_run: bool = True,
+        archive_root: Optional[Path] = None,
+        now_dt: Optional[datetime] = None,
+        copy_fn: Optional[Callable[[Path, Path], None]] = None,
     ) -> Dict[str, Any]:
-        """Enforce per-model, per-output-type retention, protect latest.json, purge stale incomplete runs,
-        and refresh runs.json per type directory."""
+        """Enforce day-based retention (default 3 days), archive & verify before rmtree,
+        protect latest.json, and refresh runs.json per type directory."""
         output_root = Path(output_root)
+        eff_archive_root = Path(archive_root) if archive_root is not None else (output_root.parent / "archive")
         cfg = retention_cfg or {}
         incomplete_hours = float(cfg.get("incomplete_run_keep_hours", 24))
         incomplete_cutoff = time.time() - (incomplete_hours * 3600.0)
 
         deleted_dirs: List[str] = []
+        archived_dirs: List[str] = []
+        archive_failed: List[str] = []
         protected_latest: List[str] = []
         updated_runs_indexes: List[str] = []
         kept_runs_summary: Dict[str, Dict[str, List[str]]] = {}
@@ -101,6 +168,8 @@ class RetentionManager:
             return {
                 "dry_run": dry_run,
                 "deleted_dirs": [],
+                "archived_dirs": [],
+                "archive_failed": [],
                 "protected_latest": [],
                 "updated_runs_indexes": [],
                 "kept_runs": {},
@@ -124,7 +193,6 @@ class RetentionManager:
                         if not type_dir.is_dir():
                             continue
                         output_type = type_dir.name
-                        n_keep = keep_runs if keep_runs is not None else cls._get_keep_count(cfg, model_name, output_type)
                         latest_run_id = cls._read_latest_run_id(type_dir)
 
                         run_dirs = sorted(
@@ -132,7 +200,24 @@ class RetentionManager:
                             key=lambda p: p.name,
                             reverse=True,
                         )
-                        keep_names: Set[str] = {p.name for p in run_dirs[:n_keep]}
+                        use_legacy_count = (keep_runs is not None) or (
+                            "default_days" not in cfg
+                            and "days" not in cfg.get("models", {}).get(model_name, {})
+                            and cls._has_legacy_counts(cfg, model_name, output_type)
+                        )
+                        if use_legacy_count:
+                            n_keep = keep_runs if keep_runs is not None else cls._get_keep_count(cfg, model_name, output_type)
+                            keep_names: Set[str] = {p.name for p in run_dirs[:n_keep]}
+                        else:
+                            keep_days = cls._get_keep_days(cfg, model_name, default_days=3.0)
+                            ref_dt = now_dt or (_parse_cycle_dt(run_dirs[0].name) if run_dirs else None) or datetime.now(timezone.utc)
+                            cutoff_dt = ref_dt - timedelta(days=keep_days)
+                            keep_names = set()
+                            for p in run_dirs:
+                                cdt = _parse_cycle_dt(p.name)
+                                if cdt is None or cdt >= cutoff_dt:
+                                    keep_names.add(p.name)
+
                         if latest_run_id:
                             keep_names.add(latest_run_id)
                             protected_latest.append(f"{model_name}/{layer_dir.name}/{region_dir.name}/{output_type}:{latest_run_id}")
@@ -148,12 +233,22 @@ class RetentionManager:
                             should_delete = (sub.name not in keep_names) or is_incomplete_expired
 
                             if should_delete and not is_latest:
-                                sz = _dir_size_bytes(sub)
-                                bytes_freed += sz
-                                deleted_dirs.append(str(sub))
-                                if not dry_run:
-                                    shutil.rmtree(sub)
-                                    logger.info("Deleted run dir: %s (%.2f MB)", sub, sz / (1024 * 1024))
+                                _, sz = _dir_stats(sub)
+                                if dry_run:
+                                    bytes_freed += sz
+                                    deleted_dirs.append(str(sub))
+                                else:
+                                    arch_dest = eff_archive_root / model_name / layer_dir.name / region_dir.name / output_type / sub.name
+                                    ok, _, _ = cls._archive_and_verify(sub, arch_dest, copy_fn=copy_fn)
+                                    if ok:
+                                        archived_dirs.append(str(arch_dest))
+                                        shutil.rmtree(sub)
+                                        bytes_freed += sz
+                                        deleted_dirs.append(str(sub))
+                                        logger.info("Archived+deleted run dir: %s (%.2f MB)", sub, sz / (1024 * 1024))
+                                    else:
+                                        archive_failed.append(str(sub))
+                                        kept_for_type.append(sub.name)
                             else:
                                 kept_for_type.append(sub.name)
 
@@ -174,6 +269,8 @@ class RetentionManager:
             "kept_runs": kept_runs_summary,
             "protected_latest": protected_latest,
             "deleted_dirs": deleted_dirs,
+            "archived_dirs": archived_dirs,
+            "archive_failed": archive_failed,
             "updated_runs_indexes": updated_runs_indexes,
             "bytes_freed": bytes_freed,
             "mb_freed": round(bytes_freed / (1024 * 1024), 2),
@@ -184,10 +281,10 @@ class RetentionManager:
         cls,
         raw_root: Path,
         output_root: Optional[Path] = None,
-        keep_hours: float = 6.0,
+        keep_hours: float = 48.0,
         dry_run: bool = True,
     ) -> Dict[str, Any]:
-        """Delete raw GRIB2 cache files after render succeeds or once older than `keep_hours` (default 6h)."""
+        """Delete raw GRIB2 cache files after render succeeds or once older than `keep_hours` (default 48h)."""
         raw_root = Path(raw_root)
         deleted_files: List[str] = []
         bytes_freed = 0

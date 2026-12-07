@@ -156,13 +156,19 @@ class SchedulerRunner:
         dry_run: bool = False,
         now_dt: Optional[datetime] = None,
     ) -> List[Path]:
-        """Prune old local cycle directories beyond retention_cycles[model], never deleting latest.json target."""
+        """Prune old local cycle directories using models.yaml retention (days) + verified archive,
+        never deleting latest.json target."""
+        from ..storage.retention import RetentionManager, _parse_cycle_dt
+
+        models_doc = yaml.safe_load((self.project_root / "config" / "models.yaml").read_text(encoding="utf-8")) or {}
+        ret_cfg = models_doc.get("retention") or {}
+        has_days_cfg = ("default_days" in ret_cfg) or ("days" in (ret_cfg.get("models") or {}).get(model, {}))
         ret_map = self.sched_cfg.get("retention_cycles", {})
-        keep_n = int(ret_map.get(model, ret_map.get("default", 4)))
         model_dir = output_root / model
         if not model_dir.exists():
             return []
         pruned: List[Path] = []
+        arch_root = self.project_root / "data" / "archive"
         for ldir in sorted(p for p in model_dir.iterdir() if p.is_dir()):
             for rdir in sorted(p for p in ldir.iterdir() if p.is_dir()):
                 for tdir in sorted(p for p in rdir.iterdir() if p.is_dir()):
@@ -174,12 +180,24 @@ class SchedulerRunner:
                         except Exception:
                             protected = None
                     cycles = sorted([d for d in tdir.iterdir() if d.is_dir()], key=lambda d: d.name, reverse=True)
-                    for old_dir in cycles[keep_n:]:
+                    if not has_days_cfg and ret_map:
+                        keep_n = int(ret_map.get(model, ret_map.get("default", 4)))
+                        candidates = cycles[keep_n:]
+                    else:
+                        keep_days = RetentionManager._get_keep_days(ret_cfg, model, default_days=3.0)
+                        ref_dt = now_dt or (_parse_cycle_dt(cycles[0].name) if cycles else None) or datetime.now(timezone.utc)
+                        cutoff_dt = ref_dt - timedelta(days=keep_days)
+                        candidates = [d for d in cycles if (_parse_cycle_dt(d.name) is not None and _parse_cycle_dt(d.name) < cutoff_dt)]
+                    for old_dir in candidates:
                         if protected and old_dir.name == protected:
                             continue
-                        pruned.append(old_dir)
                         if not dry_run:
+                            arch_dest = arch_root / model / ldir.name / rdir.name / tdir.name / old_dir.name
+                            ok, _, _ = RetentionManager._archive_and_verify(old_dir, arch_dest)
+                            if not ok:
+                                continue
                             shutil.rmtree(old_dir, ignore_errors=True)
+                        pruned.append(old_dir)
                         JsonLineLogger.emit(
                             event="retention_would_prune" if dry_run else "retention_pruned",
                             model=model,

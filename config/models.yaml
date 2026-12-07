@@ -1,19 +1,12 @@
 retention:
   raw_grib_keep_hours: 48
   incomplete_run_keep_hours: 24
-  default:
-    single: 16
-    loop: 16
-    gif: 4
+  default_days: 3
   models:
     gfs:
-      single: 16
-      loop: 16
-      gif: 4
+      days: 3
     hrrr:
-      single: 16
-      loop: 16
-      gif: 4
+      days: 3
 outputs:
   loop_formats:
   - mp4
