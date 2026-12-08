@@ -278,6 +278,8 @@ models:
       "default_hourly": { start: 0, end: 18, step: 1 }
     layer_hour_overrides:
       precip_1h: { start: 1 }
+      temp_2m_max: { start: 1 }
+      temp_2m_min: { start: 1 }
     forecast_schedule:
       step_hours: 1
       max_forecast_hour: 48
@@ -551,6 +553,17 @@ models:
     - precip_1h
     - mslp
     - snow_depth
+    - temp_925mb
+    - wind_250mb
+    - wind_500mb
+    - rh_2m
+    - precip_mslp
+    - precip_total
+    - heat_index
+    - wind_chill
+    - snowfall
+    - temp_2m_max
+    - temp_2m_min
     sources:
       primary:
         type: noaa_nomads
@@ -571,6 +584,8 @@ models:
       "21": { start: 0, end: 18, step: 1 }
     layer_hour_overrides:
       precip_1h: { start: 1 }
+      temp_2m_max: { start: 1 }
+      temp_2m_min: { start: 1 }
     forecast_schedule:
       step_hours: 1
       max_forecast_hour: 84

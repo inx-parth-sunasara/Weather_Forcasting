@@ -898,83 +898,64 @@ models:
     needs_pivotal_colorbar: 'yes'
     status: planned
   RRFS:
-  - name: 2m temp
-    category: direct
-    source_variable: TMP
-    source_level: 2 m above ground
-    units: °F
-    needs_pivotal_colorbar: 'yes'
-    status: built
-  - name: 2m dewpoint
-    category: direct
-    source_variable: DPT
-    source_level: 2 m above ground
-    units: °F
-    needs_pivotal_colorbar: 'yes'
-    status: built
-  - name: 10m winds
-    category: direct
-    source_variable: UGRD/VGRD
-    source_level: 10 m above ground
-    units: kts
-    needs_pivotal_colorbar: 'yes'
-    status: built
-  - name: 10m wind gusts
-    category: direct
-    source_variable: GUST
-    source_level: surface
-    units: kts
-    needs_pivotal_colorbar: 'yes'
-    status: built
-  - name: MSLP
-    category: direct
-    source_variable: MSLET
-    source_level: mean sea level
-    units: hPa
-    needs_pivotal_colorbar: 'no'
-    status: built
-  - name: 850hPa temp
-    category: pressure_level
-    source_variable: TMP
-    source_level: 850 mb
-    units: °C
-    needs_pivotal_colorbar: 'yes'
-    status: built
-  - name: 700hPa temp
+  - name: 700mb temp
     category: pressure_level
     source_variable: TMP
     source_level: 700 mb
     units: °C
     needs_pivotal_colorbar: 'yes'
     status: built
-  - name: 850mb winds
+  - name: 850mb temp
     category: pressure_level
-    source_variable: UGRD/VGRD
+    source_variable: TMP
     source_level: 850 mb
-    units: kts
+    units: °C
     needs_pivotal_colorbar: 'yes'
     status: built
-  - name: 500mb vorticity
-    category: derived
-    source_variable: ABSV/VORT
+  - name: 925mb temp
+    category: pressure_level
+    source_variable: TMP
+    source_level: 925 mb
+    units: °C
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: 250mb wind
+    category: pressure_level
+    source_variable: UGRD/VGRD
+    source_level: 250 mb
+    units: kt
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: 500mb wind
+    category: pressure_level
+    source_variable: UGRD/VGRD
     source_level: 500 mb
-    units: 10^-5 s^-1
+    units: kt
     needs_pivotal_colorbar: 'yes'
-    status: planned
-  - name: 850 hPa RH
+    status: built
+  - name: 850mb wind
     category: pressure_level
-    source_variable: RH
+    source_variable: UGRD/VGRD
     source_level: 850 mb
-    units: '%'
+    units: kt
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: 1hr lightning
+    category: direct
+    source_variable: LTNG
+    source_level: entire atmosphere (0-1h max)
+    units: flashes/km2
     needs_pivotal_colorbar: 'yes'
     status: planned
-  - name: 700 hPa RH
-    category: pressure_level
-    source_variable: RH
-    source_level: 700 mb
-    units: '%'
+    reason: LTNG present in 2dfld; needs lightning layer config
+  - name: 6hr max helicity
+    category: derived
+    source_variable: MXUPHL
+    source_level: 5000-2000 m above ground
+    units: m2/s2
     needs_pivotal_colorbar: 'yes'
     status: planned
+    reason: 1h MXUPHL present in 2dfld; needs 6h max aggregation
   - name: CAPE
     category: direct
     source_variable: CAPE
@@ -982,60 +963,151 @@ models:
     units: J/kg
     needs_pivotal_colorbar: 'yes'
     status: built
-  - name: Super Cell Composite
+  - name: radar
+    category: direct
+    source_variable: REFC
+    source_level: entire atmosphere (considered as a single layer)
+    units: dBZ
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+    reason: REFC present in 2dfld; needs RRFS radar hookup
+  - name: significant tornado
+    category: derived
+    source_variable: STP
+    source_level: surface/layer
+    units: index
+    needs_pivotal_colorbar: 'yes'
+    status: blocked
+    reason: Not in RRFS .idx; requires derived CAPE/CIN/SRH/shear formula
+  - name: simulated radar
+    category: direct
+    source_variable: REFC/REFD
+    source_level: entire atmosphere / 1000 m
+    units: dBZ
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+    reason: REFC/REFD present in 2dfld; needs layer hookup
+  - name: supercell composite
     category: derived
     source_variable: SCP
     source_level: column
     units: index
     needs_pivotal_colorbar: 'yes'
-    status: planned
-  - name: Snowfall
-    category: accumulation
-    source_variable: ASNOW / WEASD*10
-    source_level: surface
-    units: in
-    needs_pivotal_colorbar: 'yes'
-    status: planned
-  - name: Precip & MSLP
+    status: blocked
+    reason: Not in RRFS .idx; requires derived SCP formula
+  - name: precip & MSLP
     category: derived
     source_variable: APCP + MSLET
-    source_level: surface
-    units: in + hPa
+    source_level: surface + mean sea level
+    units: in + mb
     needs_pivotal_colorbar: 'yes'
-    status: planned
-  - name: Snow Depth
+    status: built
+  - name: snow depth
     category: direct
     source_variable: SNOD
     source_level: surface
     units: in
     needs_pivotal_colorbar: 'yes'
     status: built
-  - name: Heat Index
-    category: derived
-    source_variable: Rothfusz regression
-    source_level: 2 m above ground
-    units: °F
-    needs_pivotal_colorbar: 'yes'
-    status: planned
-  - name: Wind Chill temp
-    category: derived
-    source_variable: NWS wind chill formula
-    source_level: 2 m above ground
-    units: °F
-    needs_pivotal_colorbar: 'yes'
-    status: planned
-  - name: Total precip
+  - name: snowfall
     category: accumulation
-    source_variable: APCP
+    source_variable: APCP + CSNOW (10:1)
     source_level: surface
     units: in
     needs_pivotal_colorbar: 'yes'
+    status: built
+    note: PENDING_CLIENT_CONFIRMATION
+  - name: 2m max temp
+    category: direct
+    source_variable: TMAX
+    source_level: 2 m above ground (0-1h max)
+    units: °F
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: 2m min temp
+    category: direct
+    source_variable: TMIN
+    source_level: 2 m above ground (0-1h min)
+    units: °F
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: 2m temp
+    category: direct
+    source_variable: TMP
+    source_level: 2 m above ground
+    units: °F
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: heat index
+    category: derived
+    source_variable: TMP + RH + U/V
+    source_level: 2 m / 10 m above ground
+    units: °F
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: wind chill
+    category: derived
+    source_variable: TMP + U/V
+    source_level: 2 m / 10 m above ground
+    units: °F
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: 10m max wind gusts
+    category: derived
+    source_variable: MAXUW/MAXVW
+    source_level: 10 m above ground (0-1h max)
+    units: kt
+    needs_pivotal_colorbar: 'yes'
     status: planned
-  - name: 1 hour precip
+    reason: MAXUW/MAXVW present in 2dfld; needs wind-magnitude max layer kind
+  - name: 10m wind
+    category: direct
+    source_variable: UGRD/VGRD + MSLET
+    source_level: 10 m above ground
+    units: kt
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: 10m wind gusts
+    category: direct
+    source_variable: GUST
+    source_level: surface
+    units: kt
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: 80m wind
+    category: direct
+    source_variable: UGRD/VGRD
+    source_level: 80 m above ground
+    units: kt
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+    reason: 80 m UGRD/VGRD present in 2dfld; needs layer config
+  - name: 1hr precip
     category: accumulation
     source_variable: APCP
-    source_level: surface (1hr)
+    source_level: surface (1h acc)
     units: in
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: total precip
+    category: accumulation
+    source_variable: APCP
+    source_level: surface (0-Nh acc)
+    units: in
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: 2m dew point
+    category: direct
+    source_variable: DPT
+    source_level: 2 m above ground
+    units: °F
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: 2m RH
+    category: direct
+    source_variable: RH
+    source_level: 2 m above ground
+    units: '%'
     needs_pivotal_colorbar: 'yes'
     status: built
   - name: clouds
@@ -1045,12 +1117,34 @@ models:
     units: '%'
     needs_pivotal_colorbar: 'yes'
     status: built
-  - name: PWAT
+  - name: precipitable water
     category: direct
     source_variable: PWAT
     source_level: entire atmosphere (considered as a single layer)
     units: in
     needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: total cloud cover
+    category: direct
+    source_variable: TCDC
+    source_level: entire atmosphere (considered as a single layer)
+    units: '%'
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: visibility
+    category: direct
+    source_variable: VIS
+    source_level: surface
+    units: mi
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+    reason: VIS present in 2dfld; needs visibility layer config
+  - name: MSLP
+    category: direct
+    source_variable: MSLET
+    source_level: mean sea level
+    units: mb
+    needs_pivotal_colorbar: 'no'
     status: built
   UKMET:
   - name: 2m temp

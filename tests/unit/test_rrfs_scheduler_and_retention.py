@@ -62,7 +62,7 @@ def test_rrfs_long_vs_short_cycle_hours_and_offset(tmp_path: Path) -> None:
     for cyc in ("00", "06", "12", "18"):
         hrs, layers = get_profile_hours_and_layers("rrfs", rrfs_cfg, "full", scfg, cycle_id=f"20261208_{cyc}z")
         assert len(hrs) == 85 and hrs[0] == 0 and hrs[-1] == 84
-        assert len(layers) == 13
+        assert len(layers) == 24
     for cyc in ("03", "09", "15", "21"):
         hrs, _ = get_profile_hours_and_layers("rrfs", rrfs_cfg, "full", scfg, cycle_id=f"20261208_{cyc}z")
         assert len(hrs) == 19 and hrs[0] == 0 and hrs[-1] == 18
