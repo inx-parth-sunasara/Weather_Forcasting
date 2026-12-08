@@ -515,8 +515,12 @@ def validate_single_frame(png_path: Path) -> bool:
     """Defined QC for single-frame layers without GIF: file exists, readable RGB/P, non-trivial size & variance."""
     if not png_path.exists() or png_path.stat().st_size < 50_000:
         return False
-    im = Image.open(png_path).convert("RGB")
-    arr = np.asarray(im, dtype=np.float32)
+    try:
+        with Image.open(png_path) as im_raw:
+            im = im_raw.convert("RGB")
+        arr = np.asarray(im, dtype=np.float32)
+    except Exception:
+        return False
     return arr.shape[0] >= 600 and arr.shape[1] >= 900 and float(np.std(arr)) > 5.0
 
 
