@@ -897,6 +897,161 @@ models:
     units: in
     needs_pivotal_colorbar: 'yes'
     status: planned
+  RRFS:
+  - name: 2m temp
+    category: direct
+    source_variable: TMP
+    source_level: 2 m above ground
+    units: °F
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: 2m dewpoint
+    category: direct
+    source_variable: DPT
+    source_level: 2 m above ground
+    units: °F
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: 10m winds
+    category: direct
+    source_variable: UGRD/VGRD
+    source_level: 10 m above ground
+    units: kts
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: 10m wind gusts
+    category: direct
+    source_variable: GUST
+    source_level: surface
+    units: kts
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: MSLP
+    category: direct
+    source_variable: MSLET
+    source_level: mean sea level
+    units: hPa
+    needs_pivotal_colorbar: 'no'
+    status: built
+  - name: 850hPa temp
+    category: pressure_level
+    source_variable: TMP
+    source_level: 850 mb
+    units: °C
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: 700hPa temp
+    category: pressure_level
+    source_variable: TMP
+    source_level: 700 mb
+    units: °C
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: 850mb winds
+    category: pressure_level
+    source_variable: UGRD/VGRD
+    source_level: 850 mb
+    units: kts
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: 500mb vorticity
+    category: derived
+    source_variable: ABSV/VORT
+    source_level: 500 mb
+    units: 10^-5 s^-1
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 850 hPa RH
+    category: pressure_level
+    source_variable: RH
+    source_level: 850 mb
+    units: '%'
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 700 hPa RH
+    category: pressure_level
+    source_variable: RH
+    source_level: 700 mb
+    units: '%'
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: CAPE
+    category: direct
+    source_variable: CAPE
+    source_level: surface
+    units: J/kg
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: Super Cell Composite
+    category: derived
+    source_variable: SCP
+    source_level: column
+    units: index
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: Snowfall
+    category: accumulation
+    source_variable: ASNOW / WEASD*10
+    source_level: surface
+    units: in
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: Precip & MSLP
+    category: derived
+    source_variable: APCP + MSLET
+    source_level: surface
+    units: in + hPa
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: Snow Depth
+    category: direct
+    source_variable: SNOD
+    source_level: surface
+    units: in
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: Heat Index
+    category: derived
+    source_variable: Rothfusz regression
+    source_level: 2 m above ground
+    units: °F
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: Wind Chill temp
+    category: derived
+    source_variable: NWS wind chill formula
+    source_level: 2 m above ground
+    units: °F
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: Total precip
+    category: accumulation
+    source_variable: APCP
+    source_level: surface
+    units: in
+    needs_pivotal_colorbar: 'yes'
+    status: planned
+  - name: 1 hour precip
+    category: accumulation
+    source_variable: APCP
+    source_level: surface (1hr)
+    units: in
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: clouds
+    category: direct
+    source_variable: TCDC
+    source_level: entire atmosphere (considered as a single layer)
+    units: '%'
+    needs_pivotal_colorbar: 'yes'
+    status: built
+  - name: PWAT
+    category: direct
+    source_variable: PWAT
+    source_level: entire atmosphere (considered as a single layer)
+    units: in
+    needs_pivotal_colorbar: 'yes'
+    status: built
   UKMET:
   - name: 2m temp
     category: direct

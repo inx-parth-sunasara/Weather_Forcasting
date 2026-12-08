@@ -185,10 +185,15 @@ class ArchiveManager:
             if not model_dir.exists():
                 continue
 
-            current_days = int(mcfg.get("lifecycle", {}).get("current_days", lc_cfg.get("current_days", 3)))
-            cycles_per_day = max(1, len((mcfg.get("cycles") or {"00": {}, "06": {}, "12": {}, "18": {}})))
-            keep_n = current_days * cycles_per_day
-            cutoff_dt = now - timedelta(days=current_days)
+            keep_runs_cfg = mcfg.get("keep_runs") or (retention_cfg or {}).get("models", {}).get(model, {}).get("keep_runs")
+            if keep_runs_cfg is not None:
+                keep_n = int(keep_runs_cfg)
+                cutoff_dt = None
+            else:
+                current_days = int(mcfg.get("lifecycle", {}).get("current_days", lc_cfg.get("current_days", 3)))
+                cycles_per_day = max(1, len((mcfg.get("cycles") or {"00": {}, "06": {}, "12": {}, "18": {}})))
+                keep_n = current_days * cycles_per_day
+                cutoff_dt = now - timedelta(days=current_days)
 
             # Collect all cycle IDs and protected latest.json targets
             all_cycles: Set[str] = set()
@@ -220,7 +225,7 @@ class ArchiveManager:
                 if cid in protected:
                     continue
                 cdt = _parse_cycle_dt(cid)
-                too_old = (cdt is not None and cdt < cutoff_dt)
+                too_old = (cutoff_dt is not None and cdt is not None and cdt < cutoff_dt)
                 beyond_count = idx >= keep_n
                 if too_old or beyond_count:
                     to_archive.append(cid)

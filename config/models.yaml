@@ -7,6 +7,8 @@ retention:
       days: 3
     hrrr:
       days: 3
+    rrfs:
+      keep_runs: 12
 outputs:
   loop_formats:
   - mp4
@@ -524,3 +526,71 @@ models:
     file_patterns:
       grib: hfsb.{date}/{cycle}/{storm}.{date}{cycle}.hfsb.storm.atm.f{hour:03d}.grb2
       index: hfsb.{date}/{cycle}/{storm}.{date}{cycle}.hfsb.storm.atm.f{hour:03d}.grb2.idx
+  rrfs:
+    name: RRFS 3km
+    provider: NOAA
+    coverage: CONUS
+    resolution: 3km
+    default_region: CONUS_mercator
+    stale_hours: 6.0
+    latency_minutes: 75
+    availability_offset_min: 75
+    poll_interval_min: 10
+    keep_runs: 12
+    active_layers:
+    - temperature_2m
+    - dewpoint_2m
+    - wind_10m_mslp
+    - gusts_10m
+    - temp_850mb
+    - temp_700mb
+    - wind_850mb
+    - cape_sfc
+    - pwat
+    - cloud_cover_total
+    - precip_1h
+    - mslp
+    - snow_depth
+    sources:
+      primary:
+        type: noaa_nomads
+        base_url: https://nomads.ncep.noaa.gov/pub/data/nccf/com/rrfs/prod
+      fallback: null
+    forecast_hours:
+      start: 0
+      end: 18
+      step: 1
+    hours_by_cycle:
+      "00": { start: 0, end: 84, step: 1 }
+      "03": { start: 0, end: 18, step: 1 }
+      "06": { start: 0, end: 84, step: 1 }
+      "09": { start: 0, end: 18, step: 1 }
+      "12": { start: 0, end: 84, step: 1 }
+      "15": { start: 0, end: 18, step: 1 }
+      "18": { start: 0, end: 84, step: 1 }
+      "21": { start: 0, end: 18, step: 1 }
+    layer_hour_overrides:
+      precip_1h: { start: 1 }
+    forecast_schedule:
+      step_hours: 1
+      max_forecast_hour: 84
+      major_cycle_max_hour: 84
+    cycles:
+      "00": {}
+      "03": {}
+      "06": {}
+      "09": {}
+      "12": {}
+      "15": {}
+      "18": {}
+      "21": {}
+    file_patterns:
+      grib: rrfs.{date}/{cycle}/rrfs.t{cycle}z.2dfld.3km.f{hour:03d}.conus.grib2
+      index: rrfs.{date}/{cycle}/rrfs.t{cycle}z.2dfld.3km.f{hour:03d}.conus.grib2.idx
+      products:
+        2dfld:
+          grib: rrfs.{date}/{cycle}/rrfs.t{cycle}z.2dfld.3km.f{hour:03d}.conus.grib2
+          index: rrfs.{date}/{cycle}/rrfs.t{cycle}z.2dfld.3km.f{hour:03d}.conus.grib2.idx
+        prslev:
+          grib: rrfs.{date}/{cycle}/rrfs.t{cycle}z.prslev.3km.f{hour:03d}.conus.grib2
+          index: rrfs.{date}/{cycle}/rrfs.t{cycle}z.prslev.3km.f{hour:03d}.conus.grib2.idx

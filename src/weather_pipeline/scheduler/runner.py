@@ -15,6 +15,7 @@ import yaml
 from ..pipeline.latest_runner import run_latest
 from ..sources.aws_s3 import AWSS3Source
 from ..sources.hafs_adapter import HAFSAdapter
+from ..sources.noaa_nomads import NOAANOMADSSource
 from .state import JsonLineLogger, SchedulerStateStore, write_heartbeat
 
 
@@ -138,6 +139,9 @@ class SchedulerRunner:
         if prim.get("type") == "aws_s3":
             src = AWSS3Source(bucket_name=prim.get("bucket", ""), base_url=prim.get("base_url"), timeout=15)
             return src.check_availability(rel_idx)
+        if prim.get("type") == "noaa_nomads":
+            src = NOAANOMADSSource(base_url=prim.get("base_url", ""), timeout=15)
+            return src.check_availability(rel_idx)
         return False
 
     def _discover_hafs(self, model: str, now_dt: datetime) -> List[Dict[str, Any]]:
@@ -162,6 +166,8 @@ class SchedulerRunner:
 
         models_doc = yaml.safe_load((self.project_root / "config" / "models.yaml").read_text(encoding="utf-8")) or {}
         ret_cfg = models_doc.get("retention") or {}
+        m_doc_cfg = (models_doc.get("models") or {}).get(model, {})
+        keep_runs_cfg = m_doc_cfg.get("keep_runs") or (ret_cfg.get("models") or {}).get(model, {}).get("keep_runs")
         has_days_cfg = ("default_days" in ret_cfg) or ("days" in (ret_cfg.get("models") or {}).get(model, {}))
         ret_map = self.sched_cfg.get("retention_cycles", {})
         model_dir = output_root / model
@@ -180,7 +186,9 @@ class SchedulerRunner:
                         except Exception:
                             protected = None
                     cycles = sorted([d for d in tdir.iterdir() if d.is_dir()], key=lambda d: d.name, reverse=True)
-                    if not has_days_cfg and ret_map:
+                    if keep_runs_cfg is not None:
+                        candidates = cycles[int(keep_runs_cfg):]
+                    elif not has_days_cfg and ret_map:
                         keep_n = int(ret_map.get(model, ret_map.get("default", 4)))
                         candidates = cycles[keep_n:]
                     else:

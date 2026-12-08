@@ -161,6 +161,7 @@ pipeline_layers:
     mslp_var:
       gfs: PRMSL
       hrrr: MSLMA
+      rrfs: MSLET
     mslp_level: mean sea level
     colortable: wind_10m_pivotal
     title: '{model_display} MSLP [mb] & 10M WIND [kt]'
@@ -182,9 +183,11 @@ pipeline_layers:
     barb_step:
       gfs: 12
       hrrr: 50
+      rrfs: 50
     smooth_sigma:
       gfs: 1.8
       hrrr: 6.0
+      rrfs: 6.0
     hours:
       gfs:
         start: 0
@@ -324,6 +327,8 @@ pipeline_layers:
     kind: percent
     var: TCDC
     level: entire atmosphere
+    level_by_model:
+      rrfs: entire atmosphere (considered as a single layer)
     colortable: client_cloud_cover
     title: '{model_display} TOTAL CLOUD COVER [%]'
     cbar_ticks:
@@ -388,6 +393,7 @@ pipeline_layers:
     mslp_var:
       gfs: PRMSL
       hrrr: MSLMA
+      rrfs: MSLET
     mslp_level: mean sea level
     colortable: tmp_PWAT_IN
     title: '{model_display} PRECIPITABLE WATER [in] & MSLP [mb]'
@@ -408,6 +414,7 @@ pipeline_layers:
     smooth_sigma:
       gfs: 1.8
       hrrr: 6.0
+      rrfs: 6.0
     hours:
       gfs:
         start: 0
@@ -985,6 +992,7 @@ pipeline_layers:
     kind: scalar
     var: TMP
     level: 850 mb
+    rrfs_stream: prslev
     units_conversion: K_to_C (- 273.15)
     palette_family: T_UPPER_C
     colortable: tmp_T_UPPER_C
@@ -995,6 +1003,7 @@ pipeline_layers:
     kind: scalar
     var: TMP
     level: 700 mb
+    rrfs_stream: prslev
     units_conversion: K_to_C (- 273.15)
     palette_family: T_UPPER_C
     colortable: tmp_T_UPPER_C
@@ -1004,6 +1013,7 @@ pipeline_layers:
   wind_850mb:
     kind: upper_wind
     level: 850 mb
+    rrfs_stream: prslev
     units_conversion: ms_to_kt (* 1.94384)
     palette_family: WIND_UPPER_KT
     colortable: wind_upper_client
@@ -1478,11 +1488,13 @@ pipeline_layers:
     mslp_var:
       gfs: PRMSL
       hrrr: MSLMA
+      rrfs: MSLET
     mslp_level: mean sea level
     draw_hl: true
     smooth_sigma:
       gfs: 1.8
       hrrr: 6.0
+      rrfs: 6.0
     colortable: tmp_MSLP_MB
     title: '{model_display} MEAN SEA LEVEL PRESSURE [mb]'
     cbar_ticks: [960, 976, 992, 1004, 1012, 1020, 1028, 1040, 1048]
@@ -1519,9 +1531,11 @@ pipeline_layers:
     barb_step:
       gfs: 12
       hrrr: 50
+      rrfs: 50
     smooth_sigma:
       gfs: 1.8
       hrrr: 6.0
+      rrfs: 6.0
     colortable: tmp_T_UPPER_C
     title: '{model_display} 700 MB TEMP [°C], WIND [kt] & MSLP [mb]'
     cbar_ticks: from_sidecar
@@ -1538,9 +1552,11 @@ pipeline_layers:
     barb_step:
       gfs: 12
       hrrr: 50
+      rrfs: 50
     smooth_sigma:
       gfs: 1.8
       hrrr: 6.0
+      rrfs: 6.0
     colortable: tmp_T_UPPER_C
     title: '{model_display} 850 MB TEMP [°C], WIND [kt] & MSLP [mb]'
     cbar_ticks: from_sidecar

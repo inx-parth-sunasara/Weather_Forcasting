@@ -124,6 +124,22 @@ def apcp_total_ftime(h: int) -> str:
     return f"0-{h} hour acc fcst"
 
 
+def _layer_level(lcfg: Dict[str, Any], model: str) -> Any:
+    """Return model-specific GRIB level override if configured, else default level."""
+    by_model = lcfg.get("level_by_model") or {}
+    return by_model.get(model, lcfg.get("level"))
+
+
+def _apply_stream_name(path_rel: str, stream_name: str, model_name: Optional[str] = None) -> str:
+    if not stream_name:
+        return path_rel
+    if model_name == "hrrr" or (model_name is None and "wrfsfc" in path_rel):
+        return path_rel.replace("wrfsfc", stream_name)
+    if model_name == "rrfs" or (model_name is None and "2dfld" in path_rel):
+        return path_rel.replace("2dfld", stream_name)
+    return path_rel
+
+
 def required_queries_for_layer_hour(
     model: str,
     layer_id: str,
@@ -136,7 +152,7 @@ def required_queries_for_layer_hour(
     kind = lcfg["kind"]
     qs: List[Dict[str, Any]] = []
     if kind in ("temp_f", "percent"):
-        qs.append({"var": lcfg["var"], "level": lcfg["level"], "tag": lcfg["var"]})
+        qs.append({"var": lcfg["var"], "level": _layer_level(lcfg, model), "tag": lcfg["var"]})
     elif kind == "wind_mslp":
         mslp_v = lcfg["mslp_var"][model]
         qs.extend([
@@ -374,7 +390,7 @@ def verify_cycle_complete(
             by_stream.setdefault(str(q.get("stream") or ""), []).append(q)
         base_idx = idx_pattern.format(date=date_str, cycle=cycle_str, hour=h)
         for stream_name, sub_qs in by_stream.items():
-            rel_idx = base_idx.replace("wrfsfc", stream_name) if stream_name else base_idx
+            rel_idx = _apply_stream_name(base_idx, stream_name) if stream_name else base_idx
             payload, _ = source_mgr.fetch_with_fallback(rel_idx)
             idx_text = payload.decode("utf-8", errors="replace")
             recs = GribIndexParser.parse(idx_text)
@@ -409,7 +425,11 @@ def resolve_latest_complete_cycle(
     elif cycle_override:
         cycle_list = [str(cycle_override).lower().rstrip("z").zfill(2)]
     else:
-        cycle_list = HOURLY_CYCLES if model == "hrrr" else STANDARD_CYCLES
+        cycle_list = (
+            HOURLY_CYCLES
+            if model == "hrrr"
+            else (["21", "18", "15", "12", "09", "06", "03", "00"] if model == "rrfs" else STANDARD_CYCLES)
+        )
     idx_pattern = model_cfg["file_patterns"]["index"]
 
     candidates: List[Tuple[str, str]] = []
@@ -441,6 +461,8 @@ def resolve_latest_complete_cycle(
                         continue
                     if model == "hrrr" and lcfg.get("hrrr_stream"):
                         q["stream"] = str(lcfg["hrrr_stream"])
+                    elif model == "rrfs" and lcfg.get("rrfs_stream"):
+                        q["stream"] = str(lcfg["rrfs_stream"])
                     if q not in sample_q_by_h[h]:
                         sample_q_by_h[h].append(q)
 
@@ -595,7 +617,7 @@ def run_independent_value_qc(
 ) -> Dict[str, Any]:
     """Verify rendered input values against independent xarray/cfgrib calculations across sample frames."""
     kind = lcfg["kind"]
-    is_lambert = (model == "hrrr") or model.startswith("hafs")
+    is_lambert = (model in ("hrrr", "rrfs")) or model.startswith("hafs")
     nz_hrs = [h for h in hrs if h > 0] or hrs
     if all_frames:
         check_hrs = list(hrs)
@@ -625,7 +647,7 @@ def run_independent_value_qc(
             gr_f = UnitConverter.kelvin_to_fahrenheit(gr_raw)
             d = float(np.max(np.abs(xr_f - gr_f)))
         elif kind == "percent":
-            p = downloaded[h][(lcfg["var"], lcfg["level"], None)]
+            p = downloaded[h][(lcfg["var"], _layer_level(lcfg, model), None)]
             xr_arr, pts, xr_raw = _sample_xarray_points(p, is_lambert)
             vals_gr, lats_gr, lons_gr, _ = GribReader.read_message(p, 1, lat_bounds=lat_b, lon_bounds=lon_b)
             gr_raw = np.array([float(vals_gr[i, j]) for i, j in pts], dtype=np.float64) if is_lambert else _sample_gr_subset(vals_gr, lats_gr, lons_gr)
@@ -1028,7 +1050,7 @@ def _render_frame_task(job: Dict[str, Any]) -> Dict[str, Any]:
         raw, lats, lons, meta = GribReader.read_message(hour_paths[h][(lcfg["var"], lcfg["level"], None)], 1, lat_b, lon_b)
         vals = UnitConverter.kelvin_to_fahrenheit(raw)
     elif kind == "percent":
-        raw, lats, lons, meta = GribReader.read_message(hour_paths[h][(lcfg["var"], lcfg["level"], None)], 1, lat_b, lon_b)
+        raw, lats, lons, meta = GribReader.read_message(hour_paths[h][(lcfg["var"], _layer_level(lcfg, model), None)], 1, lat_b, lon_b)
         vals = np.clip(raw, 0.0, 100.0)
     elif kind == "rh_mean":
         arrs = []
@@ -1878,6 +1900,8 @@ def run_latest(
                                 target_h = int(q.pop("__extra_hour", h))
                                 if model == "hrrr" and lcfg.get("hrrr_stream"):
                                     q["stream"] = str(lcfg["hrrr_stream"])
+                                elif model == "rrfs" and lcfg.get("rrfs_stream"):
+                                    q["stream"] = str(lcfg["rrfs_stream"])
                                 key = (q["var"], q["level"], q.get("ftime"))
                                 q_by_h.setdefault(target_h, {})[key] = q
 
@@ -1889,6 +1913,8 @@ def run_latest(
                                     target_h = int(q.pop("__extra_hour", dh))
                                     if model == "hrrr" and lcfg.get("hrrr_stream"):
                                         q["stream"] = str(lcfg["hrrr_stream"])
+                                    elif model == "rrfs" and lcfg.get("rrfs_stream"):
+                                        q["stream"] = str(lcfg["rrfs_stream"])
                                     key = (q["var"], q["level"], q.get("ftime"))
                                     q_by_h.setdefault(target_h, {})[key] = q
                         else:
@@ -2003,8 +2029,8 @@ def run_latest(
                 by_stream.setdefault(str(q.get("stream") or ""), []).append(q)
             paths_map: Dict[Tuple[str, str], Path] = {}
             for stream_name, sub_qs in by_stream.items():
-                s_grib = grib_rel.replace("wrfsfc", stream_name) if (model_name == "hrrr" and stream_name) else grib_rel
-                s_idx = idx_rel.replace("wrfsfc", stream_name) if (model_name == "hrrr" and stream_name) else idx_rel
+                s_grib = _apply_stream_name(grib_rel, stream_name, model_name)
+                s_idx = _apply_stream_name(idx_rel, stream_name, model_name)
                 try:
                     sub_map = dm_inst.download_hour_fields(
                         model=cache_model, date=d_s, cycle=c_s, forecast_hour=hr,
