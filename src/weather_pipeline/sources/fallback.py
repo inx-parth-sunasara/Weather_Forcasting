@@ -22,12 +22,16 @@ class SourceManager:
         max_retries: int = 3,
         backoff_factor: float = 2.0,
         per_source_max_concurrent: int = 4,
+        min_interval_sec: float = 0.0,
     ) -> None:
         self.primary = primary
         self.fallback = fallback
         self.max_retries = max_retries
         self.backoff_factor = backoff_factor
         self.per_source_max_concurrent = max(1, int(per_source_max_concurrent))
+        self.min_interval_sec = max(0.0, float(min_interval_sec))
+        self._rate_lock = threading.Lock()
+        self._last_req_ts: Dict[str, float] = {}
         self._semaphores: Dict[str, threading.BoundedSemaphore] = {
             primary.name: threading.BoundedSemaphore(self.per_source_max_concurrent)
         }
@@ -40,6 +44,30 @@ class SourceManager:
             sem = threading.BoundedSemaphore(self.per_source_max_concurrent)
             self._semaphores[source_name] = sem
         return sem
+
+    def _throttle(self, source_name: str) -> None:
+        if self.min_interval_sec <= 0.0:
+            return
+        with self._rate_lock:
+            now = time.monotonic()
+            last = self._last_req_ts.get(source_name, 0.0)
+            wait = self.min_interval_sec - (now - last)
+            if wait > 0:
+                time.sleep(wait)
+            self._last_req_ts[source_name] = time.monotonic()
+
+    def _sleep_for_retry(self, attempt: int, exc: Exception) -> None:
+        sleep_s = self.backoff_factor ** (attempt - 1)
+        headers = getattr(exc, "headers", None) or getattr(getattr(exc, "response", None), "headers", None)
+        if headers:
+            ra = headers.get("Retry-After")
+            if ra is not None:
+                try:
+                    sleep_s = max(sleep_s, min(float(ra), 60.0))
+                except (TypeError, ValueError):
+                    pass
+        if sleep_s > 0:
+            time.sleep(sleep_s)
 
     def get_source_by_name(self, source_name: str) -> BaseDataSource:
         if self.primary.name == source_name:
@@ -72,6 +100,7 @@ class SourceManager:
         for attempt in range(1, self.max_retries + 1):
             try:
                 with sem:
+                    self._throttle(source_name)
                     return source.fetch_bytes(relative_path, byte_range)
             except Exception as e:
                 last_err = e
@@ -84,7 +113,7 @@ class SourceManager:
                     str(e),
                 )
                 if attempt < self.max_retries:
-                    time.sleep(self.backoff_factor ** (attempt - 1))
+                    self._sleep_for_retry(attempt, e)
         raise SourceUnavailableError(
             f"Pinned source {source_name} failed for {relative_path}: {last_err}"
         )
@@ -110,6 +139,7 @@ class SourceManager:
                     relative_path,
                 )
                 with prim_sem:
+                    self._throttle(self.primary.name)
                     payload = self.primary.fetch_bytes(relative_path, byte_range)
                 return payload, self.primary.name
             except Exception as e:
@@ -120,8 +150,7 @@ class SourceManager:
                     str(e),
                 )
                 if attempt < self.max_retries:
-                    sleep_time = self.backoff_factor ** (attempt - 1)
-                    time.sleep(sleep_time)
+                    self._sleep_for_retry(attempt, e)
 
         if self.fallback is not None:
             logger.info("Failing over to secondary source: %s", self.fallback.name)
@@ -129,6 +158,7 @@ class SourceManager:
             for attempt in range(1, self.max_retries + 1):
                 try:
                     with fb_sem:
+                        self._throttle(self.fallback.name)
                         payload = self.fallback.fetch_bytes(relative_path, byte_range)
                     logger.info("Fallback succeeded with %s", self.fallback.name)
                     return payload, self.fallback.name
@@ -140,7 +170,7 @@ class SourceManager:
                         str(e),
                     )
                     if attempt < self.max_retries:
-                        time.sleep(self.backoff_factor ** (attempt - 1))
+                        self._sleep_for_retry(attempt, e)
 
         raise SourceUnavailableError(
             f"Failed to retrieve {relative_path} from both primary ({self.primary.name}) "
