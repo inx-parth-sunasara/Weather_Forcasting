@@ -445,6 +445,7 @@ pipeline_layers:
     cbar_label: in
     under_white: true
     allow_uniform_f000: true
+    sparse: true
   rh_2m:
     kind: percent
     var: RH
@@ -501,6 +502,7 @@ pipeline_layers:
     - 15.0
     cbar_label: in
     under_white: true
+    sparse: true
     hours:
       hrrr:
         start: 1
@@ -527,6 +529,7 @@ pipeline_layers:
     - 15.0
     cbar_label: in
     under_white: true
+    sparse: true
     hours:
       gfs:
         start: 3
@@ -553,6 +556,7 @@ pipeline_layers:
     - 15.0
     cbar_label: in
     under_white: true
+    sparse: true
     hours:
       gfs:
         start: 6
@@ -579,6 +583,7 @@ pipeline_layers:
     - 15.0
     cbar_label: in
     under_white: true
+    sparse: true
     hours:
       gfs:
         start: 12
@@ -605,6 +610,7 @@ pipeline_layers:
     - 15.0
     cbar_label: in
     under_white: true
+    sparse: true
     hours:
       gfs:
         start: 24
@@ -631,6 +637,7 @@ pipeline_layers:
     - 15.0
     cbar_label: in
     under_white: true
+    sparse: true
     hours:
       gfs:
         values:
@@ -656,6 +663,7 @@ pipeline_layers:
     - 15.0
     cbar_label: in
     under_white: true
+    sparse: true
     hours:
       gfs:
         values:
@@ -1015,10 +1023,10 @@ pipeline_layers:
     scale: 1.0
     offset: -273.15
     palette_family: T_UPPER_C
-    colortable: tmp_T_UPPER_C
+    colortable: pivotal_temp_upper_c
     title: '{model_display} 925mb TEMPERATURE [°C]'
     forecast_hours_ref: models.yaml
-    cbar_ticks: [-40, -35, -30, -25, -20, -15, -10, -5, 0, 5, 10, 15, 20, 25, 30]
+    cbar_ticks: [-40, -35, -30, -25, -20, -15, -10, -5, 0, 5, 10, 15, 20, 25, 30, 35, 40]
     cbar_label: °C
     status: TEMPORARY_COPY
   temp_850mb:
@@ -1030,10 +1038,10 @@ pipeline_layers:
     scale: 1.0
     offset: -273.15
     palette_family: T_UPPER_C
-    colortable: tmp_T_UPPER_C
+    colortable: pivotal_temp_upper_c
     title: '{model_display} 850mb TEMPERATURE [°C]'
     forecast_hours_ref: models.yaml
-    cbar_ticks: [-40, -35, -30, -25, -20, -15, -10, -5, 0, 5, 10, 15, 20, 25, 30]
+    cbar_ticks: [-40, -35, -30, -25, -20, -15, -10, -5, 0, 5, 10, 15, 20, 25, 30, 35, 40]
     cbar_label: °C
     status: TEMPORARY_COPY
   temp_700mb:
@@ -1045,10 +1053,10 @@ pipeline_layers:
     scale: 1.0
     offset: -273.15
     palette_family: T_UPPER_C
-    colortable: tmp_T_UPPER_C
+    colortable: pivotal_temp_upper_c
     title: '{model_display} 700mb TEMPERATURE [°C]'
     forecast_hours_ref: models.yaml
-    cbar_ticks: [-40, -35, -30, -25, -20, -15, -10, -5, 0, 5, 10, 15, 20, 25, 30]
+    cbar_ticks: [-40, -35, -30, -25, -20, -15, -10, -5, 0, 5, 10, 15, 20, 25, 30, 35, 40]
     cbar_label: °C
     status: TEMPORARY_COPY
   wind_850mb:
@@ -1571,6 +1579,7 @@ pipeline_layers:
     cbar_label: in
     under_white: true
     allow_uniform_f000: true
+    sparse: true
   rh_2m:
     kind: percent
     var: RH
@@ -1653,6 +1662,7 @@ pipeline_layers:
     cbar_label: in
     under_white: true
     allow_uniform_f000: true
+    sparse: true
   rh_2m:
     kind: percent
     var: RH

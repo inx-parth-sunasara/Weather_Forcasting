@@ -536,3 +536,8 @@ model_layer_overrides:
     reference_file: data/reference/pivotal_hrrr_ir_sat_20261208_06z_f006.jpg
     status: TEMPORARY_COPY
     note: Sampled from user-provided Pivotal Weather HRRR Simulated IR Satellite (C) f006 colorbar (-90..+28 C)
+  pivotal_temp_upper_c:
+    source: pivotal
+    reference_file: data/review/pivotal_925th_bar_crop.png
+    status: TEMPORARY_COPY
+    note: Sampled from user-provided Pivotal Weather RRFS 925mb Temperature (C) colorbar (-40..+40 C)
