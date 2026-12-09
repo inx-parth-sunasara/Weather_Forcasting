@@ -1012,33 +1012,45 @@ pipeline_layers:
     level: 925 mb
     rrfs_stream: prslev
     units_conversion: K_to_C (- 273.15)
+    scale: 1.0
+    offset: -273.15
     palette_family: T_UPPER_C
     colortable: tmp_T_UPPER_C
+    title: '{model_display} 925mb TEMPERATURE [°C]'
     forecast_hours_ref: models.yaml
-    cbar_ticks: from_sidecar
-    status: AWAITING_BAR
+    cbar_ticks: [-40, -35, -30, -25, -20, -15, -10, -5, 0, 5, 10, 15, 20, 25, 30]
+    cbar_label: °C
+    status: TEMPORARY_COPY
   temp_850mb:
     kind: scalar
     var: TMP
     level: 850 mb
     rrfs_stream: prslev
     units_conversion: K_to_C (- 273.15)
+    scale: 1.0
+    offset: -273.15
     palette_family: T_UPPER_C
     colortable: tmp_T_UPPER_C
+    title: '{model_display} 850mb TEMPERATURE [°C]'
     forecast_hours_ref: models.yaml
-    cbar_ticks: from_sidecar
-    status: AWAITING_BAR
+    cbar_ticks: [-40, -35, -30, -25, -20, -15, -10, -5, 0, 5, 10, 15, 20, 25, 30]
+    cbar_label: °C
+    status: TEMPORARY_COPY
   temp_700mb:
     kind: scalar
     var: TMP
     level: 700 mb
     rrfs_stream: prslev
     units_conversion: K_to_C (- 273.15)
+    scale: 1.0
+    offset: -273.15
     palette_family: T_UPPER_C
     colortable: tmp_T_UPPER_C
+    title: '{model_display} 700mb TEMPERATURE [°C]'
     forecast_hours_ref: models.yaml
-    cbar_ticks: from_sidecar
-    status: AWAITING_BAR
+    cbar_ticks: [-40, -35, -30, -25, -20, -15, -10, -5, 0, 5, 10, 15, 20, 25, 30]
+    cbar_label: °C
+    status: TEMPORARY_COPY
   wind_850mb:
     kind: upper_wind
     level: 850 mb
@@ -1208,11 +1220,16 @@ pipeline_layers:
     var: SNOD
     level: surface
     units_conversion: m_to_in (* 39.3701)
+    scale: 39.3701
+    offset: 0.0
     palette_family: SNOW_DEPTH_IN
     colortable: tmp_SNOW_DEPTH_IN
+    title: '{model_display} SNOW DEPTH [in]'
     forecast_hours_ref: models.yaml
-    cbar_ticks: from_sidecar
-    status: AWAITING_BAR
+    cbar_ticks: [0.1, 0.5, 1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 28, 32, 36, 44, 52, 60]
+    cbar_label: in
+    under_white: true
+    status: TEMPORARY_COPY
   hail_sfc:
     kind: scalar
     var: HAIL
