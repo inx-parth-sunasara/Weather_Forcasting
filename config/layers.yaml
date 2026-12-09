@@ -1268,12 +1268,16 @@ pipeline_layers:
     kind: scalar
     var: SBT124
     level: top of atmosphere
-    units_conversion: identity (K)
+    scale: 1.0
+    offset: -273.15
+    units_conversion: K_to_C (- 273.15)
     palette_family: IR_K
-    colortable: tmp_IR_K
+    colortable: ir_sat_pivotal
+    title: '{model_display} SIMULATED IR SATELLITE [°C]'
+    cbar_label: '°C'
     forecast_hours_ref: models.yaml
-    cbar_ticks: from_sidecar
-    status: AWAITING_BAR
+    cbar_ticks: [-90, -80, -70, -60, -50, -40, -30, -20, -10, 0, 10, 20]
+    status: CLIENT_VERIFIED
   wv_sat:
     kind: scalar
     var: SBT123

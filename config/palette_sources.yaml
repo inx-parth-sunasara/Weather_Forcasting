@@ -531,3 +531,8 @@ model_layer_overrides:
     reference_file: data/reference/tidbits_hafs_vort_850_bar.png
     status: PENDING_REFERENCE
     note: same palette as HAFS-A, no live Tidbits storm for cross-check
+  ir_sat_pivotal:
+    source: pivotal
+    reference_file: data/reference/pivotal_hrrr_ir_sat_20261208_06z_f006.jpg
+    status: TEMPORARY_COPY
+    note: Sampled from user-provided Pivotal Weather HRRR Simulated IR Satellite (C) f006 colorbar (-90..+28 C)
