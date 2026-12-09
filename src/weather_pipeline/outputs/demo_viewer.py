@@ -590,20 +590,15 @@ _DEMO_HTML = """<!DOCTYPE html>
             <div class="stage-meta" id="stageMeta"></div>
           </div>
           <div class="mode-tabs">
-            <button type="button" class="mode-tab active">Single image</button>
-            <button type="button" class="mode-tab" disabled title="Available on the production server">
-              <svg class="lock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
-              Loop
-            </button>
-            <button type="button" class="mode-tab" disabled title="Available on the production server">
-              <svg class="lock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
-              GIF
-            </button>
+            <button type="button" class="mode-tab active" id="tabSingle">Single image</button>
+            <button type="button" class="mode-tab" id="tabLoop">Loop (MP4)</button>
+            <button type="button" class="mode-tab" id="tabGif">GIF</button>
           </div>
         </div>
 
         <div class="map-frame">
           <img id="frameImg" alt="Forecast map" loading="lazy" style="display:none;">
+          <video id="frameVideo" controls loop muted playsinline style="display:none; max-width:100%; height:auto; border-radius:4px;"></video>
           <div id="emptyState" class="empty-state">Loading forecast maps...</div>
         </div>
 
@@ -648,7 +643,9 @@ _DEMO_HTML = """<!DOCTYPE html>
     layer: '',
     region: '',
     cycle: '',
-    hourIdx: 0
+    mode: 'single',
+    hourIdx: 0,
+    mediaIdx: 0
   };
   const preloadCache = new Image();
   const el = (id) => document.getElementById(id);
@@ -923,12 +920,24 @@ _DEMO_HTML = """<!DOCTYPE html>
     };
   }
 
+  function mediaUrl(kind, fname) {
+    const prefix = (state.cfg && state.cfg.asset_prefix) ? (state.cfg.asset_prefix + '/') : '';
+    const baseParts = state.storm
+      ? [state.model, state.storm, state.layer, state.region]
+      : [state.model, state.layer, state.region];
+    return prefix + baseParts.join('/') + '/' + kind + '/' + state.cycle + '/' + fname;
+  }
+
   function showEmpty(msg) {
     const mobj = getActiveModelObj();
     const mlabel = (mobj && mobj.label) ? mobj.label : state.model.toUpperCase();
     el('stageTitle').textContent = mlabel;
     el('stageMeta').textContent = '';
     el('frameImg').style.display = 'none';
+    const vid = el('frameVideo');
+    vid.pause();
+    vid.removeAttribute('src');
+    vid.style.display = 'none';
     el('emptyState').style.display = 'block';
     el('emptyState').textContent = msg;
     el('hoursGrid').innerHTML = '';
@@ -937,31 +946,118 @@ _DEMO_HTML = """<!DOCTYPE html>
     el('nextBtn').disabled = true;
   }
 
+  function updateModeTabs() {
+    el('tabSingle').classList.toggle('active', state.mode === 'single');
+    el('tabLoop').classList.toggle('active', state.mode === 'loop');
+    el('tabGif').classList.toggle('active', state.mode === 'gif');
+  }
+
   function renderFrame() {
+    updateModeTabs();
     const mobj = getActiveModelObj();
     const lobj = getLayerObj();
     const cobj = getCycleObj();
-    if (!mobj || !lobj || !cobj || !cobj.hours || !cobj.hours.length) {
+    if (!mobj || !lobj || !cobj) {
       showEmpty((mobj && mobj.note) ? mobj.note : 'No data yet');
       return;
     }
 
-    if (state.hourIdx >= cobj.hours.length) state.hourIdx = 0;
-    const hr = cobj.hours[state.hourIdx];
+    const img = el('frameImg');
+    const vid = el('frameVideo');
+    const grid = el('hoursGrid');
     const mlabel = mobj.label || state.model.toUpperCase();
     const stormTag = state.storm ? (' (' + state.storm.toUpperCase() + ')') : '';
     el('stageTitle').textContent = mlabel + stormTag + ' - ' + lobj.name;
+
+    if (state.mode === 'loop') {
+      img.style.display = 'none';
+      const vids = cobj.videos || [];
+      if (!vids.length) {
+        vid.pause();
+        vid.removeAttribute('src');
+        vid.style.display = 'none';
+        el('emptyState').style.display = 'block';
+        el('emptyState').textContent = 'No MP4 loop available for this cycle';
+        el('stageMeta').textContent = 'Init: ' + formatCycleLabel(state.cycle);
+        el('frameCounter').textContent = '';
+        grid.innerHTML = '';
+        el('prevBtn').disabled = true;
+        el('nextBtn').disabled = true;
+        return;
+      }
+      if (state.mediaIdx >= vids.length) state.mediaIdx = 0;
+      const vname = vids[state.mediaIdx];
+      el('emptyState').style.display = 'none';
+      vid.src = mediaUrl('video', vname);
+      vid.style.display = 'block';
+      el('stageMeta').textContent = 'Init: ' + formatCycleLabel(state.cycle) + '   |   Loop: ' + vname;
+      el('frameCounter').textContent = 'Video ' + (state.mediaIdx + 1) + ' / ' + vids.length;
+      el('prevBtn').disabled = vids.length <= 1;
+      el('nextBtn').disabled = vids.length <= 1;
+      grid.innerHTML = '';
+      vids.forEach((name, idx) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'hour-chip' + (idx === state.mediaIdx ? ' active' : '');
+        b.textContent = name;
+        b.onclick = () => { state.mediaIdx = idx; renderFrame(); };
+        grid.appendChild(b);
+      });
+      return;
+    }
+
+    vid.pause();
+    vid.removeAttribute('src');
+    vid.style.display = 'none';
+
+    if (state.mode === 'gif') {
+      const gifs = cobj.gifs || [];
+      if (!gifs.length) {
+        img.style.display = 'none';
+        el('emptyState').style.display = 'block';
+        el('emptyState').textContent = 'No GIF available for this cycle';
+        el('stageMeta').textContent = 'Init: ' + formatCycleLabel(state.cycle);
+        el('frameCounter').textContent = '';
+        grid.innerHTML = '';
+        el('prevBtn').disabled = true;
+        el('nextBtn').disabled = true;
+        return;
+      }
+      if (state.mediaIdx >= gifs.length) state.mediaIdx = 0;
+      const gname = gifs[state.mediaIdx];
+      el('emptyState').style.display = 'none';
+      img.src = mediaUrl('gif', gname);
+      img.style.display = 'block';
+      el('stageMeta').textContent = 'Init: ' + formatCycleLabel(state.cycle) + '   |   GIF: ' + gname;
+      el('frameCounter').textContent = 'GIF ' + (state.mediaIdx + 1) + ' / ' + gifs.length;
+      el('prevBtn').disabled = gifs.length <= 1;
+      el('nextBtn').disabled = gifs.length <= 1;
+      grid.innerHTML = '';
+      gifs.forEach((name, idx) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'hour-chip' + (idx === state.mediaIdx ? ' active' : '');
+        b.textContent = name;
+        b.onclick = () => { state.mediaIdx = idx; renderFrame(); };
+        grid.appendChild(b);
+      });
+      return;
+    }
+
+    if (!cobj.hours || !cobj.hours.length) {
+      showEmpty((mobj && mobj.note) ? mobj.note : 'No data yet');
+      return;
+    }
+    if (state.hourIdx >= cobj.hours.length) state.hourIdx = 0;
+    const hr = cobj.hours[state.hourIdx];
     const times = formatInitValid(state.cycle, hr);
     el('stageMeta').textContent =
       'Init: ' + times.init + '   |   Valid: ' + times.valid + '   |   Forecast Hour: f' + pad3(hr);
 
-    const img = el('frameImg');
-    const url = frameUrl(hr);
-    img.src = url;
+    img.src = frameUrl(hr);
     img.style.display = 'block';
     el('emptyState').style.display = 'none';
 
-    // Preload next hour for fast stepping on static hosts
     if (cobj.hours.length > 1) {
       const nextHr = cobj.hours[(state.hourIdx + 1) % cobj.hours.length];
       preloadCache.src = frameUrl(nextHr);
@@ -971,7 +1067,6 @@ _DEMO_HTML = """<!DOCTYPE html>
     el('prevBtn').disabled = cobj.hours.length <= 1;
     el('nextBtn').disabled = cobj.hours.length <= 1;
 
-    const grid = el('hoursGrid');
     grid.innerHTML = '';
     cobj.hours.forEach((h, idx) => {
       const b = document.createElement('button');
@@ -988,11 +1083,29 @@ _DEMO_HTML = """<!DOCTYPE html>
 
   function step(delta) {
     const cobj = getCycleObj();
-    if (!cobj || !cobj.hours.length) return;
+    if (!cobj) return;
+    if (state.mode === 'loop') {
+      const n = (cobj.videos || []).length;
+      if (!n) return;
+      state.mediaIdx = (state.mediaIdx + delta + n) % n;
+      renderFrame();
+      return;
+    }
+    if (state.mode === 'gif') {
+      const n = (cobj.gifs || []).length;
+      if (!n) return;
+      state.mediaIdx = (state.mediaIdx + delta + n) % n;
+      renderFrame();
+      return;
+    }
+    if (!cobj.hours || !cobj.hours.length) return;
     state.hourIdx = (state.hourIdx + delta + cobj.hours.length) % cobj.hours.length;
     renderFrame();
   }
 
+  el('tabSingle').onclick = () => { state.mode = 'single'; renderFrame(); };
+  el('tabLoop').onclick = () => { state.mode = 'loop'; state.mediaIdx = 0; renderFrame(); };
+  el('tabGif').onclick = () => { state.mode = 'gif'; state.mediaIdx = 0; renderFrame(); };
   el('prevBtn').onclick = () => step(-1);
   el('nextBtn').onclick = () => step(1);
 
