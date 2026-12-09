@@ -585,6 +585,7 @@ def export_public_demo(
     pal_sources: Dict[str, Any],
     layers_filter: Optional[List[str]] = None,
     max_png_hours: int = 1,
+    skip_loops: bool = False,
 ) -> Tuple[Path, List[str]]:
     """Export a self-contained static public_demo/ folder with relative links only."""
     import re
@@ -654,27 +655,29 @@ def export_public_demo(
                     card["png_url"] = f"{asset_rel_base}/single/{cyc}/{chosen[0].name}"
                     card["png_urls"] = [(p.stem, f"{asset_rel_base}/single/{cyc}/{p.name}") for p in chosen]
 
-            # Copy ALL GIF segments & ALL MP4s
+            # Copy ALL GIF segments & ALL MP4s (unless skip_loops=True)
             new_gifs: List[str] = []
-            for gurl in card.get("gif_urls", []):
-                gname = Path(gurl).name
-                gsrc = src_layer / "gif" / cyc / gname
-                if gsrc.exists():
-                    gdst = dst_layer / "gif" / cyc
-                    gdst.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(gsrc, gdst / gname)
-                    new_gifs.append(f"{asset_rel_base}/gif/{cyc}/{gname}")
+            if not skip_loops:
+                for gurl in card.get("gif_urls", []):
+                    gname = Path(gurl).name
+                    gsrc = src_layer / "gif" / cyc / gname
+                    if gsrc.exists():
+                        gdst = dst_layer / "gif" / cyc
+                        gdst.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(gsrc, gdst / gname)
+                        new_gifs.append(f"{asset_rel_base}/gif/{cyc}/{gname}")
             card["gif_urls"] = new_gifs
 
             new_mp4s: List[str] = []
-            for vurl in card.get("mp4_urls", []):
-                vname = Path(vurl).name
-                vsrc = src_layer / "video" / cyc / vname
-                if vsrc.exists():
-                    vdst = dst_layer / "video" / cyc
-                    vdst.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(vsrc, vdst / vname)
-                    new_mp4s.append(f"{asset_rel_base}/video/{cyc}/{vname}")
+            if not skip_loops:
+                for vurl in card.get("mp4_urls", []):
+                    vname = Path(vurl).name
+                    vsrc = src_layer / "video" / cyc / vname
+                    if vsrc.exists():
+                        vdst = dst_layer / "video" / cyc
+                        vdst.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(vsrc, vdst / vname)
+                        new_mp4s.append(f"{asset_rel_base}/video/{cyc}/{vname}")
             card["mp4_urls"] = new_mp4s
 
             missing: List[str] = []
@@ -699,11 +702,21 @@ def export_public_demo(
         rep["mp4s"] = sum(len(c["mp4_urls"]) for c in kept_cards)
         reports.append(rep)
 
+    from weather_pipeline.outputs.demo_viewer import write_demo_viewer
+
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     html_text = render_report_html(regions, reports, now_iso)
+    qa_path = export_dir / "qa_report.html"
+    qa_path.write_text(html_text, encoding="utf-8")
+
+    demo_path, cfg_path = write_demo_viewer(
+        output_root=assets_dir,
+        project_root=PROJECT_ROOT,
+        html_dir=export_dir,
+        asset_prefix="assets",
+    )
     idx_path = export_dir / "index.html"
-    idx_path.write_text(html_text, encoding="utf-8")
-    (export_dir / "demo.html").write_text(html_text, encoding="utf-8")
+    shutil.copy2(demo_path, idx_path)
 
     bad_links: List[str] = []
     for match in re.findall(r"""(?:src|href)=['"]([^'"]+)['"]""", html_text):
@@ -713,6 +726,14 @@ def export_public_demo(
             bad_links.append(f"ABSOLUTE_OR_EXTERNAL:{match}")
         elif not (export_dir / match).exists():
             bad_links.append(f"MISSING:{match}")
+
+    try:
+        cfg_data = json.loads(cfg_path.read_text(encoding="utf-8"))
+        logo_p = str(cfg_data.get("logo_path") or "")
+        if logo_p and not (export_dir / logo_p).exists():
+            bad_links.append(f"MISSING:{logo_p}")
+    except Exception as exc:
+        bad_links.append(f"CFG_ERROR:{exc}")
     return idx_path, bad_links
 
 
@@ -727,6 +748,7 @@ def main() -> None:
     ap.add_argument("--export-public-demo", type=Path, default=None, help="Export self-contained static demo folder (e.g. public_demo)")
     ap.add_argument("--layers", type=str, default="all", help="Comma-separated layer IDs or 'all' for all active layers")
     ap.add_argument("--max-png-hours", type=int, default=0, help="Max PNG frames per layer (0 = all available hours)")
+    ap.add_argument("--skip-loops", action="store_true", help="Skip copying GIF and MP4 files (single-image showcase mode)")
     args = ap.parse_args()
 
     regions, _pal, models_cfg, pal_sources = load_configs()
@@ -745,6 +767,7 @@ def main() -> None:
             pal_sources=pal_sources,
             layers_filter=lfilter,
             max_png_hours=args.max_png_hours,
+            skip_loops=args.skip_loops,
         )
         print(f"Exported {idx_path} (bad_links={len(bad_links)})")
         for bl in bad_links:

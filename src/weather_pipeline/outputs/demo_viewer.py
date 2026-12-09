@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -11,6 +12,114 @@ from typing import Any, Dict, List, Optional, Tuple
 import yaml
 
 _FRAME_RE = re.compile(r"^f(\d{3})\.png$")
+
+CATEGORY_ORDER: Tuple[str, ...] = (
+    "Temperature",
+    "Wind",
+    "Precipitation",
+    "Severe weather",
+    "Upper air",
+    "Tropical",
+)
+
+LAYER_CATEGORY_MAP: Dict[str, str] = {
+    # Temperature
+    "temperature_2m": "Temperature",
+    "temp_2m": "Temperature",
+    "temp_2m_max": "Temperature",
+    "temp_2m_min": "Temperature",
+    "temp_850mb": "Temperature",
+    "temp_700mb": "Temperature",
+    "temp_925mb": "Temperature",
+    "dewpoint_2m": "Temperature",
+    "heat_index": "Temperature",
+    "wind_chill": "Temperature",
+    "temp_2m_anom": "Temperature",
+    "temp_2m_anom_1d_c": "Temperature",
+    "temp_2m_anom_1d_f": "Temperature",
+    "temp_2m_anom_5d_c": "Temperature",
+    "temp_2m_anom_5d_f": "Temperature",
+    "temp_2m_anom_7d_c": "Temperature",
+    "temp_2m_anom_7d_f": "Temperature",
+    "temp_adv_700mb": "Temperature",
+    "temp_adv_850mb": "Temperature",
+    "lapse_rate_700_500": "Temperature",
+    # Wind
+    "wind_10m": "Wind",
+    "wind_10m_mslp": "Wind",
+    "gust_10m": "Wind",
+    "wind_850mb": "Wind",
+    "wind_700mb": "Wind",
+    "wind_500mb": "Wind",
+    "wind_300mb": "Wind",
+    "wind_250mb": "Wind",
+    "wind_200mb": "Wind",
+    "wind_shear_deep": "Wind",
+    "mslp_wind_10m": "Wind",
+    # Precipitation
+    "precip_1h": "Precipitation",
+    "precip_3h": "Precipitation",
+    "precip_6h": "Precipitation",
+    "precip_12h": "Precipitation",
+    "precip_24h": "Precipitation",
+    "precip_48h": "Precipitation",
+    "precip_120h": "Precipitation",
+    "precip_total": "Precipitation",
+    "precip_mslp": "Precipitation",
+    "precip_type": "Precipitation",
+    "precip_type_mslp": "Precipitation",
+    "precip_pct_normal": "Precipitation",
+    "precip_anom": "Precipitation",
+    "pwat": "Precipitation",
+    "pwat_anom": "Precipitation",
+    "pwat_pct_anom": "Precipitation",
+    "ivt": "Precipitation",
+    "snow_depth": "Precipitation",
+    "snowfall": "Precipitation",
+    "snowfall_24h": "Precipitation",
+    "cloud_cover_total": "Precipitation",
+    "clouds": "Precipitation",
+    "ir_sat": "Precipitation",
+    "wv_sat": "Precipitation",
+    "dswrf_sfc": "Precipitation",
+    "rh_2m": "Precipitation",
+    "rh_850mb": "Precipitation",
+    "rh_700mb": "Precipitation",
+    "rh_500mb": "Precipitation",
+    "rh_700_300_mean": "Precipitation",
+    # Severe weather
+    "cape_sfc": "Severe weather",
+    "mucape": "Severe weather",
+    "cin": "Severe weather",
+    "li": "Severe weather",
+    "lcl": "Severe weather",
+    "helicity_0_3km": "Severe weather",
+    "refc": "Severe weather",
+    "hail_sfc": "Severe weather",
+    "lightning": "Severe weather",
+    "supercell_comp": "Severe weather",
+    "smoke_near_sfc": "Severe weather",
+    # Upper air
+    "hgt_500mb": "Upper air",
+    "hgt_500mb_anom": "Upper air",
+    "z_norm_anom_500mb": "Upper air",
+    "thickness_1000_500": "Upper air",
+    "mslp": "Upper air",
+    "mslp_24h_change": "Upper air",
+    "vort_500mb": "Upper air",
+    "vort_850mb": "Upper air",
+    "pv_330k": "Upper air",
+    "trop_press": "Upper air",
+    "trop_theta": "Upper air",
+    "temp_wind_mslp_700mb": "Upper air",
+    "temp_wind_mslp_850mb": "Upper air",
+    # Tropical
+    "refc_mslp": "Tropical",
+    "mslp_pwat": "Tropical",
+    "height_850_wind": "Tropical",
+    "height_700_wind": "Tropical",
+    "sim_ir": "Tropical",
+}
 
 
 def _load_yaml(path: Path) -> Dict[str, Any]:
@@ -22,7 +131,7 @@ def _load_yaml(path: Path) -> Dict[str, Any]:
 def _catalog_lookup(catalog_cfg: Dict[str, Any]) -> Dict[str, Dict[str, str]]:
     """Map normalized layer name/id -> {name, category} from config/layer_catalog.yaml."""
     out: Dict[str, Dict[str, str]] = {}
-    for mkey, items in (catalog_cfg.get("models") or {}).items():
+    for _mkey, items in (catalog_cfg.get("models") or {}).items():
         if not isinstance(items, list):
             continue
         for item in items:
@@ -42,53 +151,55 @@ def _palette_status_for_layer(lcfg: Dict[str, Any]) -> str:
     ct = str(lcfg.get("colortable") or "")
     if ct.startswith("tmp_"):
         return "temporary_copy"
-    return "verified"
+    return "reference"
 
 
-def build_demo_config(output_root: Path, project_root: Path) -> Dict[str, Any]:
+def _layer_category(lid: str, model_id: str) -> str:
+    if lid in LAYER_CATEGORY_MAP:
+        return LAYER_CATEGORY_MAP[lid]
+    if model_id in ("hafsa", "hafsb"):
+        return "Tropical"
+    if any(k in lid for k in ("temp", "dewpoint", "heat_index", "wind_chill", "lapse")):
+        return "Temperature"
+    if any(k in lid for k in ("wind", "gust")):
+        return "Wind"
+    if any(k in lid for k in ("precip", "snow", "pwat", "cloud", "rh_", "sat", "ivt", "dswrf")):
+        return "Precipitation"
+    if any(k in lid for k in ("cape", "cin", "helicity", "refc", "hail", "lightning", "supercell", "smoke")):
+        return "Severe weather"
+    return "Upper air"
+
+
+def _find_logo_source(project_root: Path) -> Optional[Path]:
+    branding = _load_yaml(project_root / "config" / "branding.yaml").get("branding") or {}
+    gfs_logo = ((branding.get("models") or {}).get("gfs") or {}).get("logo") or {}
+    asset_name = str(gfs_logo.get("asset") or "Spartan Icon Medium.png")
+    candidates = [
+        project_root / "src" / "weather_pipeline" / "visualization" / "assets" / asset_name,
+        project_root / "src" / "weather_pipeline" / "visualization" / "assets" / "Spartan Icon Small.png",
+        project_root / "assets" / asset_name,
+    ]
+    for cand in candidates:
+        if cand.exists():
+            return cand
+    return None
+
+
+def build_demo_config(
+    output_root: Path,
+    project_root: Path,
+    asset_prefix: str = "",
+    logo_rel: str = "",
+) -> Dict[str, Any]:
     """Scan output_root + configs and return demo_config.json payload."""
     models_doc = _load_yaml(project_root / "config" / "models.yaml")
     models_cfg = models_doc.get("models") or {}
     layers_doc = _load_yaml(project_root / "config" / "layers.yaml")
-    layers_cfg = layers_doc.get("layers") or layers_doc or {}
+    layers_cfg = layers_doc.get("pipeline_layers") or layers_doc.get("layers") or layers_doc or {}
     catalog_doc = _load_yaml(project_root / "config" / "layer_catalog.yaml")
     cat_map = _catalog_lookup(catalog_doc)
 
-    # Known aliases from layer_id -> layer_catalog category
-    group_hints = {
-        "temperature_2m": "direct",
-        "dewpoint_2m": "direct",
-        "wind_10m_mslp": "direct",
-        "cloud_cover_total": "direct",
-        "pwat": "direct",
-        "precip_total": "direct",
-        "precip_3h": "direct",
-        "precip_6h": "direct",
-        "precip_12h": "direct",
-        "precip_24h": "direct",
-        "precip_48h": "direct",
-        "precip_120h": "direct",
-        "dswrf_sfc": "direct",
-        "gust_10m": "direct",
-        "refc": "direct",
-        "hail_sfc": "direct",
-        "lightning": "direct",
-        "smoke_near_sfc": "direct",
-        "wv_sat": "direct",
-        "rh_850mb": "pressure_level",
-        "rh_700mb": "pressure_level",
-        "rh_500mb": "pressure_level",
-        "wind_200mb": "pressure_level",
-        "wind_300mb": "pressure_level",
-        "hgt_500mb": "pressure_level",
-        "rh_700_300_mean": "derived",
-        "heat_index": "derived",
-        "wind_chill": "derived",
-        "cape_sfc": "derived",
-        "helicity_0_3km": "derived",
-    }
-
-    def _scan_dir_layers(base_dir: Path, ordered_layers: List[str]) -> List[Dict[str, Any]]:
+    def _scan_dir_layers(base_dir: Path, ordered_layers: List[str], model_id: str) -> List[Dict[str, Any]]:
         entries: List[Dict[str, Any]] = []
         for lid in ordered_layers:
             lcfg = layers_cfg.get(lid) if isinstance(layers_cfg, dict) else {}
@@ -119,9 +230,6 @@ def build_demo_config(output_root: Path, project_root: Path) -> Dict[str, Any]:
                                     mdata = json.loads(mpath.read_text(encoding="utf-8"))
                                     summary = mdata.get("summary") or mdata
                                     manifest_status = str(summary.get("status") or "complete").lower()
-                                    pconf = str(summary.get("palette_confirmation") or "").strip().lower()
-                                    if pconf:
-                                        palette_status = pconf
                                 except Exception:
                                     pass
                             gifs = sorted(p.name for p in (gdir / cdir.name).glob("*.gif")) if (gdir / cdir.name).exists() else []
@@ -136,7 +244,7 @@ def build_demo_config(output_root: Path, project_root: Path) -> Dict[str, Any]:
                         regions_map[rdir.name] = {"cycles": cycles_map}
 
             cat_info = cat_map.get(lid, {})
-            group = group_hints.get(lid) or cat_info.get("category") or "other"
+            group = _layer_category(lid, model_id)
             display_name = str(lcfg.get("display_name") or lcfg.get("name") or cat_info.get("name") or lid)
             entries.append(
                 {
@@ -171,7 +279,7 @@ def build_demo_config(output_root: Path, project_root: Path) -> Dict[str, Any]:
                 for lid in found_l:
                     if lid not in ord_l:
                         ord_l.append(lid)
-                s_entries = _scan_dir_layers(sdir_root, ord_l)
+                s_entries = _scan_dir_layers(sdir_root, ord_l, model_id)
                 if any(e.get("regions") for e in s_entries):
                     storms_map[sdir_root.name] = {
                         "id": sdir_root.name,
@@ -180,17 +288,24 @@ def build_demo_config(output_root: Path, project_root: Path) -> Dict[str, Any]:
                     }
             if storms_map:
                 first_storm = next(iter(storms_map.values()))
+                is_sample = model_id == "hafsb" and all(
+                    sid == "96c" or any("20261126" in c for l in s["layers"] for r in l["regions"].values() for c in r["cycles"])
+                    for sid, s in storms_map.items()
+                )
                 models_out[model_id] = {
-                    "label": model_id.upper(),
+                    "label": "HAFS-A" if model_id == "hafsa" else "HAFS-B",
                     "default_region": str((mcfg or {}).get("default_region") or "HAFS_storm"),
+                    "status": "sample_only" if is_sample else "active",
+                    "note": "No active storm (sample from 26 Nov)" if is_sample else "",
                     "storms": storms_map,
                     "layers": first_storm["layers"],
                 }
             else:
                 models_out[model_id] = {
-                    "label": model_id.upper(),
+                    "label": "HAFS-A" if model_id == "hafsa" else "HAFS-B",
                     "default_region": str((mcfg or {}).get("default_region") or "HAFS_storm"),
                     "status": "no_active_storm",
+                    "note": "No active storm" if model_id == "hafsb" else "No data yet",
                     "storms": {},
                     "layers": [],
                 }
@@ -204,17 +319,22 @@ def build_demo_config(output_root: Path, project_root: Path) -> Dict[str, Any]:
             if lid not in ordered_layers:
                 ordered_layers.append(lid)
 
-        layer_entries = _scan_dir_layers(mdir, ordered_layers)
-        if layer_entries:
-            models_out[model_id] = {
-                "label": model_id.upper(),
-                "default_region": str((mcfg or {}).get("default_region") or "CONUS_mercator"),
-                "layers": layer_entries,
-            }
+        layer_entries = _scan_dir_layers(mdir, ordered_layers, model_id)
+        has_any = any(e.get("regions") for e in layer_entries)
+        models_out[model_id] = {
+            "label": model_id.upper(),
+            "default_region": str((mcfg or {}).get("default_region") or "CONUS_mercator"),
+            "status": "active" if has_any else "no_data",
+            "note": "" if has_any else "No data yet",
+            "layers": layer_entries,
+        }
 
     return {
         "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "refresh_interval_s": 60,
+        "asset_prefix": asset_prefix.strip("/"),
+        "logo_path": logo_rel,
+        "category_order": list(CATEGORY_ORDER),
         "models": models_out,
     }
 
@@ -224,362 +344,646 @@ _DEMO_HTML = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Weather Model Forecast Viewer</title>
+<title>Spartan Weather — Forecast Maps</title>
 <style>
   :root {
-    --bg: #0f172a;
-    --panel: #1e293b;
-    --border: #334155;
-    --text: #f1f5f9;
-    --muted: #94a3b8;
-    --accent: #38bdf8;
-    --ok: #22c55e;
-    --warn: #f59e0b;
-    --bad: #ef4444;
+    --bg: #070d14;
+    --sidebar: #0c141d;
+    --panel: #101a25;
+    --panel-2: #152230;
+    --border: #1e3144;
+    --text: #e6eef7;
+    --muted: #8298ae;
+    --accent: #14b8a6;
+    --accent-dim: rgba(20, 184, 166, 0.14);
+    --accent-border: rgba(20, 184, 166, 0.45);
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
-  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 18px; background: var(--panel); border-bottom: 1px solid var(--border); }
-  .brand { font-weight: 700; font-size: 16px; letter-spacing: 0.3px; }
-  .tabs { display: flex; gap: 6px; }
-  .tab { padding: 6px 14px; border-radius: 6px; border: 1px solid var(--border); background: transparent; color: var(--text); cursor: pointer; font-weight: 600; }
-  .tab.active { background: var(--accent); color: #0f172a; border-color: var(--accent); }
-  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 18px; background: #162032; border-bottom: 1px solid var(--border); }
-  label { font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
-  select, button { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; font-size: 13px; }
-  button { cursor: pointer; }
-  button:hover { border-color: var(--accent); }
-  button.primary { background: var(--accent); color: #0f172a; border-color: var(--accent); font-weight: 600; }
-  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; text-transform: uppercase; background: #334155; color: var(--text); }
-  .badge.verified, .badge.complete { background: rgba(34,197,94,0.2); color: #86efac; border: 1px solid rgba(34,197,94,0.4); }
-  .badge.pending_reference, .badge.temporary_copy, .badge.in_progress, .badge.partial { background: rgba(245,158,11,0.2); color: #fcd34d; border: 1px solid rgba(245,158,11,0.4); }
-  .badge.placeholder, .badge.failed { background: rgba(239,68,68,0.2); color: #fca5a5; border: 1px solid rgba(239,68,68,0.4); }
-  .main { display: grid; grid-template-columns: 1fr 290px; gap: 14px; padding: 14px 18px; align-items: start; }
-  @media (max-width: 900px) { .main { grid-template-columns: 1fr; } }
-  .viewer-box { background: #020617; border: 1px solid var(--border); border-radius: 8px; padding: 10px; text-align: center; min-height: 420px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-  .viewer-box img { max-width: 100%; height: auto; border-radius: 4px; }
-  .sidebar { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 12px; }
-  .hours-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); gap: 5px; max-height: 320px; overflow-y: auto; }
-  .hr-btn { padding: 5px 4px; font-size: 12px; border-radius: 5px; border: 1px solid var(--border); background: var(--bg); color: var(--text); cursor: pointer; }
-  .hr-btn.active { background: var(--accent); color: #0f172a; border-color: var(--accent); font-weight: 700; }
-  .media-links { display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
-  .media-links a { color: var(--accent); text-decoration: none; word-break: break-all; }
-  .media-links a:hover { text-decoration: underline; }
-  .meta-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 22px;
+    background: var(--sidebar);
+    border-bottom: 1px solid var(--border);
+  }
+  .brand-wrap { display: flex; align-items: center; gap: 14px; }
+  .brand-logo { height: 34px; width: auto; display: block; object-fit: contain; }
+  .brand-wordmark { font-weight: 800; font-size: 14px; letter-spacing: 1.4px; color: var(--accent); }
+  .title-block .kicker {
+    font-size: 10px; font-weight: 700; letter-spacing: 1.3px; color: var(--accent); text-transform: uppercase;
+  }
+  .title-block h1 { margin: 2px 0 0; font-size: 20px; font-weight: 700; letter-spacing: -0.2px; }
+  .topbar-right { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
+    font-size: 11px; font-weight: 600; background: var(--accent-dim); color: #5eead4; border: 1px solid var(--accent-border);
+  }
+  .layout {
+    display: grid;
+    grid-template-columns: 230px 1fr;
+    flex: 1;
+    min-height: 0;
+  }
+  @media (max-width: 920px) { .layout { grid-template-columns: 1fr; } }
+  .sidebar {
+    background: var(--sidebar);
+    border-right: 1px solid var(--border);
+    padding: 14px 12px;
+    overflow-y: auto;
+  }
+  .sidebar-title {
+    font-size: 11px; font-weight: 700; letter-spacing: 1px; color: var(--muted);
+    text-transform: uppercase; margin: 4px 8px 10px;
+  }
+  .phase-label {
+    font-size: 10px; font-weight: 700; letter-spacing: 0.9px; color: var(--muted);
+    text-transform: uppercase; margin: 14px 8px 6px; opacity: 0.8;
+  }
+  .model-btn {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 10px;
+    margin-bottom: 4px;
+    border-radius: 7px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: left;
+  }
+  .model-btn:hover:not(:disabled) { background: var(--panel); border-color: var(--border); }
+  .model-btn.active { background: var(--accent-dim); border-color: var(--accent-border); color: #5eead4; }
+  .model-btn:disabled { color: #55697e; cursor: not-allowed; opacity: 0.72; }
+  .model-sub { font-size: 10px; font-weight: 500; color: var(--muted); margin-left: 6px; text-transform: uppercase; }
+  .lock-icon { width: 13px; height: 13px; flex-shrink: 0; opacity: 0.75; }
+  .content { padding: 16px 20px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .controls-bar {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 12px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 14px;
+  }
+  .field { display: flex; flex-direction: column; gap: 5px; }
+  .field label {
+    font-size: 10px; font-weight: 700; letter-spacing: 0.9px; color: var(--muted); text-transform: uppercase;
+  }
+  select, button.nav-btn {
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 8px 10px;
+    font-size: 13px;
+  }
+  select:focus { outline: none; border-color: var(--accent); }
+  .stage {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .stage-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 10px;
+  }
+  .stage-title { font-size: 17px; font-weight: 700; }
+  .stage-meta { font-size: 12px; color: var(--muted); margin-top: 3px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .mode-tabs { display: flex; gap: 6px; }
+  .mode-tab {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 6px 12px; border-radius: 7px; border: 1px solid var(--border);
+    background: var(--panel-2); color: var(--text); font-size: 12px; font-weight: 600;
+  }
+  .mode-tab.active { background: var(--accent-dim); border-color: var(--accent-border); color: #5eead4; }
+  .mode-tab:disabled { color: #647b91; cursor: not-allowed; opacity: 0.75; }
+  .map-frame {
+    background: #04080e;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    min-height: 440px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 8px;
+    position: relative;
+  }
+  .map-frame img { max-width: 100%; height: auto; display: block; border-radius: 4px; }
+  .empty-state { color: var(--muted); font-size: 14px; text-align: center; padding: 36px 18px; }
+  .nav-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .nav-btns { display: flex; gap: 8px; }
+  button.nav-btn { cursor: pointer; font-weight: 600; padding: 6px 14px; }
+  button.nav-btn:hover:not(:disabled) { border-color: var(--accent); color: #5eead4; }
+  button.nav-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .hours-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    max-height: 120px;
+    overflow-y: auto;
+    padding-top: 4px;
+  }
+  .hour-chip {
+    padding: 4px 8px;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: var(--panel-2);
+    color: var(--muted);
+    font-size: 11px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    cursor: pointer;
+  }
+  .hour-chip:hover { border-color: var(--accent); color: var(--text); }
+  .hour-chip.active { background: var(--accent); color: #05201d; border-color: var(--accent); font-weight: 700; }
+  .footer {
+    padding: 10px 20px;
+    border-top: 1px solid var(--border);
+    background: var(--sidebar);
+    color: var(--muted);
+    font-size: 11px;
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
 </style>
 </head>
 <body>
-<header>
-  <div class="brand">Weather Forecast Viewer</div>
-  <div class="tabs" id="modelTabs"></div>
-  <div class="meta-row">
-    <span id="refreshMeta">Auto-refresh: 60s</span>
-    <button id="refreshBtn" type="button">Refresh</button>
-  </div>
-</header>
+  <header class="topbar">
+    <div class="brand-wrap">
+      <img id="brandLogo" class="brand-logo" alt="Spartan Weather" style="display:none;">
+      <span id="brandWordmark" class="brand-wordmark">SPARTAN WEATHER</span>
+      <div class="title-block">
+        <div class="kicker">Numerical Weather Prediction</div>
+        <h1>Forecast Maps</h1>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <span id="updatedAt">Loading...</span>
+      <span class="pill" id="modelNotePill" style="display:none;"></span>
+    </div>
+  </header>
 
-<section class="controls">
-  <label id="stormLabel" style="display:none">Storm
-    <select id="stormSelect"></select>
-  </label>
-  <label>Run (Cycle)
-    <select id="runSelect"></select>
-  </label>
-  <span id="runBadge" class="badge"></span>
-  <label>Layer
-    <select id="layerSelect"></select>
-  </label>
-  <span id="paletteBadge" class="badge"></span>
-  <label>Region
-    <select id="regionSelect"></select>
-  </label>
-  <div style="display:flex; gap:6px; align-items:flex-end; margin-top:14px;">
-    <button id="prevBtn" type="button">&larr; Prev</button>
-    <button id="playBtn" type="button" class="primary">Play</button>
-    <button id="nextBtn" type="button">Next &rarr;</button>
-    <select id="speedSelect" title="Playback Speed">
-      <option value="1200">0.5x</option>
-      <option value="600" selected>1x</option>
-      <option value="300">2x</option>
-      <option value="150">4x</option>
-    </select>
-  </div>
-</section>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="sidebar-title">Weather models</div>
+      <div class="phase-label">Phase 1</div>
+      <div id="phase1List"></div>
+      <div class="phase-label">Phase 2</div>
+      <div id="phase2List"></div>
+    </aside>
 
-<main class="main">
-  <div class="viewer-box">
-    <div id="frameTitle" class="meta-row" style="margin-bottom:8px;">Loading...</div>
-    <img id="frameImg" alt="Forecast Map" />
+    <main class="content">
+      <section class="controls-bar">
+        <div class="field" id="stormField" style="display:none;">
+          <label for="stormSelect">Storm</label>
+          <select id="stormSelect"></select>
+        </div>
+        <div class="field">
+          <label for="cycleSelect">Model Cycle / Run</label>
+          <select id="cycleSelect"></select>
+        </div>
+        <div class="field">
+          <label for="regionSelect">Region</label>
+          <select id="regionSelect"></select>
+        </div>
+        <div class="field">
+          <label for="layerSelect">Forecast Parameter</label>
+          <select id="layerSelect"></select>
+        </div>
+      </section>
+
+      <section class="stage">
+        <div class="stage-head">
+          <div>
+            <div class="stage-title" id="stageTitle">Select a model and parameter</div>
+            <div class="stage-meta" id="stageMeta"></div>
+          </div>
+          <div class="mode-tabs">
+            <button type="button" class="mode-tab active">Single image</button>
+            <button type="button" class="mode-tab" disabled title="Available on the production server">
+              <svg class="lock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+              Loop
+            </button>
+            <button type="button" class="mode-tab" disabled title="Available on the production server">
+              <svg class="lock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+              GIF
+            </button>
+          </div>
+        </div>
+
+        <div class="map-frame">
+          <img id="frameImg" alt="Forecast map" loading="lazy" style="display:none;">
+          <div id="emptyState" class="empty-state">Loading forecast maps...</div>
+        </div>
+
+        <div class="nav-row">
+          <div class="nav-btns">
+            <button type="button" class="nav-btn" id="prevBtn">&larr; Prev</button>
+            <button type="button" class="nav-btn" id="nextBtn">Next &rarr;</button>
+          </div>
+          <div class="stage-meta" id="frameCounter"></div>
+        </div>
+        <div class="hours-wrap" id="hoursGrid"></div>
+      </section>
+    </main>
   </div>
-  <aside class="sidebar">
-    <div style="font-weight:600; font-size:13px;">Forecast Hours</div>
-    <div class="hours-grid" id="hoursGrid"></div>
-    <div style="font-weight:600; font-size:13px;">Loops &amp; Video</div>
-    <div class="media-links" id="mediaLinks">None for this cycle</div>
-  </aside>
-</main>
+
+  <footer class="footer">
+    <span>Demo forecast - not for operational use</span>
+    <span id="footerGen"></span>
+  </footer>
 
 <script>
-(function() {
-  let config = null;
-  let runsByModel = {};
-  let state = { model: null, storm: null, cycle: null, layer: null, region: null, hourIdx: 0, playing: false, timer: null };
+(() => {
+  const LOCK_SVG = '<svg class="lock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+  const PHASE1_MODELS = [
+    { id: 'gfs', label: 'GFS', sub: 'Global' },
+    { id: 'hrrr', label: 'HRRR', sub: 'CONUS 3km' },
+    { id: 'hafsa', label: 'HAFS-A', sub: 'Hurricane' },
+    { id: 'hafsb', label: 'HAFS-B', sub: 'Hurricane' }
+  ];
+  const PHASE2_ACTIVE = [
+    { id: 'rrfs', label: 'RRFS', sub: 'CONUS 3km' }
+  ];
+  const PHASE2_LOCKED = [
+    'UKMET', 'HIRESW', 'ICON', 'CMC', 'RAP', 'NBM', 'RTMA',
+    'NAVGEM', 'HWRF', 'HMON', 'HREF', 'GFS Waves', 'CFS'
+  ];
 
+  const state = {
+    cfg: null,
+    model: 'gfs',
+    storm: '',
+    layer: '',
+    region: '',
+    cycle: '',
+    hourIdx: 0
+  };
+  const preloadCache = new Image();
   const el = (id) => document.getElementById(id);
-  const pad3 = (n) => String(n).padStart(3, '0');
 
-  async function fetchJson(url) {
-    const res = await fetch(url + '?_t=' + Date.now(), { cache: 'no-store' });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    return res.json();
+  function pad3(n) { return String(n).padStart(3, '0'); }
+
+  function formatCycleLabel(cyc) {
+    const m = /^(\\d{4})(\\d{2})(\\d{2})_(\\d{2})z$/.exec(cyc || '');
+    if (!m) return cyc || '';
+    return m[1] + '-' + m[2] + '-' + m[3] + ' ' + m[4] + 'z';
   }
 
-  async function loadAll(preserveSelection) {
-    try {
-      config = await fetchJson('./demo_config.json');
-      const mkeys = Object.keys(config.models || {});
-      for (const mk of mkeys) {
-        try {
-          runsByModel[mk] = await fetchJson('./' + mk + '/runs_index.json');
-        } catch (_) {
-          runsByModel[mk] = null;
-        }
-      }
-      if (!preserveSelection || !state.model || !config.models[state.model]) {
-        state.model = mkeys[0] || null;
-      }
-      renderTabs();
-      populateControls(preserveSelection);
-      el('refreshMeta').textContent = 'Updated ' + (config.generated_at || '') + ' (60s)';
-    } catch (e) {
-      el('frameTitle').textContent = 'Failed to load demo_config.json: ' + e.message;
-    }
+  function formatInitValid(cyc, fhour) {
+    const m = /^(\\d{4})(\\d{2})(\\d{2})_(\\d{2})z$/.exec(cyc || '');
+    if (!m) return { init: cyc || '-', valid: '-' };
+    const initDt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), 0, 0));
+    const validDt = new Date(initDt.getTime() + Number(fhour || 0) * 3600000);
+    const fmt = (d) => d.toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+    return { init: fmt(initDt), valid: fmt(validDt) };
   }
 
-  function renderTabs() {
-    const wrap = el('modelTabs');
-    wrap.innerHTML = '';
-    for (const [mk, mv] of Object.entries(config.models || {})) {
-      const b = document.createElement('button');
-      b.className = 'tab' + (mk === state.model ? ' active' : '');
-      b.textContent = mv.label || mk.toUpperCase();
-      b.onclick = () => {
-        stopPlay();
-        state.model = mk;
-        state.storm = null;
-        state.cycle = null;
-        state.layer = null;
-        state.region = null;
-        state.hourIdx = 0;
-        renderTabs();
-        populateControls(false);
-      };
-      wrap.appendChild(b);
-    }
+  function getActiveModelObj() {
+    return (state.cfg && state.cfg.models && state.cfg.models[state.model]) || null;
   }
 
-  function activeLayersForModel(mk) {
-    const mobj = (config && config.models && config.models[mk]) || {};
-    if (mobj.storms && state.storm && mobj.storms[state.storm]) {
-      return mobj.storms[state.storm].layers || [];
+  function getLayersList() {
+    const mobj = getActiveModelObj();
+    if (!mobj) return [];
+    if (mobj.storms && Object.keys(mobj.storms).length) {
+      const sobj = mobj.storms[state.storm] || Object.values(mobj.storms)[0];
+      return (sobj && sobj.layers) || [];
     }
     return mobj.layers || [];
   }
 
-  function getAvailableCycles(mk) {
-    const mobj = (config && config.models && config.models[mk]) || {};
-    if (!mobj.storms) {
-      const ridx = runsByModel[mk];
-      if (ridx && Array.isArray(ridx.runs) && ridx.runs.length) {
-        return { latestComplete: ridx.latest_complete, runs: ridx.runs };
-      }
-    }
-    const seen = new Map();
-    const layers = activeLayersForModel(mk);
-    for (const l of layers) {
-      for (const rv of Object.values(l.regions || {})) {
-        for (const [cid, cv] of Object.entries(rv.cycles || {})) {
-          if (!seen.has(cid)) seen.set(cid, { cycle: cid, status: cv.status || 'complete' });
-        }
-      }
-    }
-    const sorted = Array.from(seen.values()).sort((a, b) => b.cycle.localeCompare(a.cycle));
-    const latest = sorted.find(r => r.status === 'complete')?.cycle || (sorted[0]?.cycle || null);
-    return { latestComplete: latest, runs: sorted };
-  }
-
-  function populateControls(preserveSelection) {
-    if (!state.model) return;
-    const mobj = config.models[state.model];
-    const stormLbl = el('stormLabel');
-    const stormSel = el('stormSelect');
-    const stormKeys = mobj && mobj.storms ? Object.keys(mobj.storms) : [];
-    if (stormKeys.length > 0) {
-      stormLbl.style.display = '';
-      stormSel.innerHTML = '';
-      for (const sk of stormKeys) {
-        const opt = document.createElement('option');
-        opt.value = sk;
-        opt.textContent = (mobj.storms[sk].label || sk.toUpperCase());
-        stormSel.appendChild(opt);
-      }
-      if (!preserveSelection || !stormKeys.includes(state.storm)) {
-        state.storm = stormKeys[0];
-      }
-      stormSel.value = state.storm;
-      stormSel.onchange = () => { stopPlay(); state.storm = stormSel.value; state.cycle = null; state.hourIdx = 0; populateControls(true); };
-    } else {
-      stormLbl.style.display = 'none';
-      stormSel.innerHTML = '';
-      state.storm = null;
-    }
-
-    const { latestComplete, runs } = getAvailableCycles(state.model);
-
-    const runSel = el('runSelect');
-    runSel.innerHTML = '';
-    for (const r of runs) {
-      const opt = document.createElement('option');
-      opt.value = r.cycle;
-      const isLatest = r.cycle === latestComplete;
-      opt.textContent = r.cycle + (isLatest ? ' (latest complete)' : '') + ' [' + r.status + ']';
-      runSel.appendChild(opt);
-    }
-    if (!preserveSelection || !runs.some(r => r.cycle === state.cycle)) {
-      state.cycle = latestComplete || (runs[0] && runs[0].cycle) || null;
-    }
-    if (state.cycle) runSel.value = state.cycle;
-    runSel.onchange = () => { stopPlay(); state.cycle = runSel.value; state.hourIdx = 0; updateRunBadge(runs, latestComplete); renderLayerOptions(true); renderFrame(); };
-    updateRunBadge(runs, latestComplete);
-
-    renderLayerOptions(preserveSelection);
-    renderFrame();
-  }
-
-  function updateRunBadge(runs, latestComplete) {
-    const r = runs.find(x => x.cycle === state.cycle);
-    const b = el('runBadge');
-    if (!r) { b.textContent = ''; b.className = 'badge'; return; }
-    b.textContent = (r.cycle === latestComplete ? 'latest complete' : r.status);
-    b.className = 'badge ' + r.status;
-  }
-
-  function renderLayerOptions(preserveSelection) {
-    const layers = activeLayersForModel(state.model).filter(l => Object.keys(l.regions || {}).length > 0);
-    const layerSel = el('layerSelect');
-    layerSel.innerHTML = '';
-    const groups = {};
-    for (const l of layers) {
-      const g = l.group || 'other';
-      (groups[g] = groups[g] || []).push(l);
-    }
-    for (const [g, list] of Object.entries(groups)) {
-      const og = document.createElement('optgroup');
-      og.label = g.replace(/_/g, ' ').toUpperCase();
-      for (const l of list) {
-        const opt = document.createElement('option');
-        opt.value = l.id;
-        opt.textContent = l.name + ' (' + l.id + ')';
-        og.appendChild(opt);
-      }
-      layerSel.appendChild(og);
-    }
-    if (!preserveSelection || !layers.some(l => l.id === state.layer)) {
-      state.layer = layers[0] ? layers[0].id : null;
-    }
-    if (state.layer) layerSel.value = state.layer;
-    layerSel.onchange = () => { stopPlay(); state.layer = layerSel.value; state.hourIdx = 0; renderRegionOptions(true); renderFrame(); };
-    renderRegionOptions(preserveSelection);
-  }
-
-  function renderRegionOptions(preserveSelection) {
-    const mobj = config.models[state.model];
-    const lobj = activeLayersForModel(state.model).find(l => l.id === state.layer);
-    const regSel = el('regionSelect');
-    regSel.innerHTML = '';
-    const pb = el('paletteBadge');
-    if (lobj) {
-      pb.textContent = 'palette: ' + (lobj.palette_status || 'unknown');
-      pb.className = 'badge ' + (lobj.palette_status || '');
-    } else {
-      pb.textContent = '';
-    }
-    const regs = lobj ? Object.keys(lobj.regions || {}) : [];
-    for (const r of regs) {
-      const opt = document.createElement('option');
-      opt.value = r;
-      opt.textContent = r;
-      regSel.appendChild(opt);
-    }
-    if (!preserveSelection || !regs.includes(state.region)) {
-      state.region = regs.includes(mobj.default_region) ? mobj.default_region : (regs[0] || null);
-    }
-    if (state.region) regSel.value = state.region;
-    regSel.onchange = () => { stopPlay(); state.region = regSel.value; state.hourIdx = 0; renderFrame(); };
+  function getLayerObj() {
+    return getLayersList().find(l => l.id === state.layer) || null;
   }
 
   function getCycleObj() {
-    const lobj = activeLayersForModel(state.model).find(l => l.id === state.layer);
-    const robj = lobj && lobj.regions && lobj.regions[state.region];
-    return robj && robj.cycles && robj.cycles[state.cycle];
+    const lobj = getLayerObj();
+    if (!lobj || !lobj.regions || !lobj.regions[state.region]) return null;
+    const cycs = lobj.regions[state.region].cycles || {};
+    return cycs[state.cycle] || null;
+  }
+
+  function frameUrl(hour) {
+    const prefix = (state.cfg && state.cfg.asset_prefix) ? (state.cfg.asset_prefix + '/') : '';
+    const baseParts = state.storm
+      ? [state.model, state.storm, state.layer, state.region]
+      : [state.model, state.layer, state.region];
+    return prefix + baseParts.join('/') + '/single/' + state.cycle + '/f' + pad3(hour) + '.png';
+  }
+
+  async function loadConfig() {
+    try {
+      const res = await fetch('./demo_config.json?t=' + Date.now());
+      if (!res.ok) throw new Error('demo_config.json HTTP ' + res.status);
+      state.cfg = await res.json();
+    } catch (err) {
+      try {
+        const idxRes = await fetch('./runs_index.json?t=' + Date.now());
+        if (idxRes.ok) {
+          const idx = await idxRes.json();
+          state.cfg = { generated_at: idx.updated_at || '', asset_prefix: '', models: {} };
+        }
+      } catch (_) {}
+      if (!state.cfg) {
+        el('emptyState').textContent = 'Could not load demo_config.json (' + err.message + ')';
+        return;
+      }
+    }
+
+    if (state.cfg.logo_path) {
+      const logo = el('brandLogo');
+      logo.src = state.cfg.logo_path;
+      logo.style.display = 'block';
+      el('brandWordmark').style.display = 'none';
+    }
+    el('updatedAt').textContent = state.cfg.generated_at ? ('Updated ' + state.cfg.generated_at) : '';
+    el('footerGen').textContent = state.cfg.generated_at ? ('Generated ' + state.cfg.generated_at) : '';
+
+    const avail = Object.keys(state.cfg.models || {});
+    if (!avail.includes(state.model) && avail.length) {
+      state.model = avail[0];
+    }
+    renderSidebar();
+    syncSelectors();
+  }
+
+  function renderSidebar() {
+    const models = (state.cfg && state.cfg.models) || {};
+    const makeBtn = (m) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'model-btn' + (state.model === m.id ? ' active' : '');
+      const left = document.createElement('span');
+      left.textContent = m.label;
+      if (m.sub) {
+        const sub = document.createElement('span');
+        sub.className = 'model-sub';
+        sub.textContent = m.sub;
+        left.appendChild(sub);
+      }
+      b.appendChild(left);
+      b.onclick = () => {
+        state.model = m.id;
+        state.storm = '';
+        state.layer = '';
+        state.region = '';
+        state.cycle = '';
+        state.hourIdx = 0;
+        renderSidebar();
+        syncSelectors();
+      };
+      return b;
+    };
+
+    const p1 = el('phase1List');
+    p1.innerHTML = '';
+    PHASE1_MODELS.forEach(m => p1.appendChild(makeBtn(m)));
+
+    const p2 = el('phase2List');
+    p2.innerHTML = '';
+    PHASE2_ACTIVE.forEach(m => p2.appendChild(makeBtn(m)));
+    PHASE2_LOCKED.forEach(name => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'model-btn';
+      b.disabled = true;
+      b.title = 'Coming in Phase 2';
+      b.innerHTML = '<span>' + name + '</span>' + LOCK_SVG;
+      p2.appendChild(b);
+    });
+  }
+
+  function syncSelectors() {
+    const mobj = getActiveModelObj();
+    const notePill = el('modelNotePill');
+    if (mobj && mobj.note) {
+      notePill.textContent = mobj.note;
+      notePill.style.display = 'inline-flex';
+    } else {
+      notePill.style.display = 'none';
+    }
+
+    // Storms (HAFS)
+    const stormField = el('stormField');
+    const stormSel = el('stormSelect');
+    stormSel.innerHTML = '';
+    const storms = (mobj && mobj.storms) ? Object.keys(mobj.storms) : [];
+    if (storms.length) {
+      stormField.style.display = 'flex';
+      storms.forEach(sid => {
+        const o = document.createElement('option');
+        o.value = sid;
+        o.textContent = mobj.storms[sid].label || sid.toUpperCase();
+        stormSel.appendChild(o);
+      });
+      if (!storms.includes(state.storm)) state.storm = storms[0];
+      stormSel.value = state.storm;
+      stormSel.onchange = () => {
+        state.storm = stormSel.value;
+        state.layer = '';
+        state.region = '';
+        state.cycle = '';
+        state.hourIdx = 0;
+        syncSelectors();
+      };
+    } else {
+      stormField.style.display = 'none';
+      state.storm = '';
+    }
+
+    const layers = getLayersList().filter(l => Object.keys(l.regions || {}).length > 0);
+    const layerSel = el('layerSelect');
+    const regSel = el('regionSelect');
+    const cycSel = el('cycleSelect');
+    layerSel.innerHTML = '';
+    regSel.innerHTML = '';
+    cycSel.innerHTML = '';
+
+    if (!layers.length) {
+      const msg = (mobj && mobj.note) ? mobj.note : (state.model === 'hafsb' ? 'No active storm' : 'No data yet');
+      showEmpty(msg);
+      return;
+    }
+
+    // Group parameters by category
+    const catOrder = (state.cfg && state.cfg.category_order) || [];
+    const grouped = new Map();
+    catOrder.forEach(c => grouped.set(c, []));
+    layers.forEach(l => {
+      const g = l.group || 'Other';
+      if (!grouped.has(g)) grouped.set(g, []);
+      grouped.get(g).push(l);
+    });
+    for (const [cat, items] of grouped.entries()) {
+      if (!items.length) continue;
+      const og = document.createElement('optgroup');
+      og.label = cat;
+      items.forEach(l => {
+        const o = document.createElement('option');
+        o.value = l.id;
+        o.textContent = l.name;
+        og.appendChild(o);
+      });
+      layerSel.appendChild(og);
+    }
+    if (!layers.some(l => l.id === state.layer)) {
+      state.layer = layers[0].id;
+    }
+    layerSel.value = state.layer;
+    layerSel.onchange = () => {
+      state.layer = layerSel.value;
+      state.hourIdx = 0;
+      syncRegionAndCycle();
+      renderFrame();
+    };
+
+    syncRegionAndCycle();
+    renderFrame();
+  }
+
+  function syncRegionAndCycle() {
+    const lobj = getLayerObj();
+    const regSel = el('regionSelect');
+    const cycSel = el('cycleSelect');
+    regSel.innerHTML = '';
+    cycSel.innerHTML = '';
+    if (!lobj) return;
+
+    const regs = Object.keys(lobj.regions || {});
+    regs.forEach(r => {
+      const o = document.createElement('option');
+      o.value = r;
+      o.textContent = r;
+      regSel.appendChild(o);
+    });
+    const defReg = (getActiveModelObj() || {}).default_region;
+    if (!regs.includes(state.region)) {
+      state.region = regs.includes(defReg) ? defReg : (regs[0] || '');
+    }
+    regSel.value = state.region;
+    regSel.onchange = () => {
+      state.region = regSel.value;
+      state.hourIdx = 0;
+      syncCycleOnly();
+      renderFrame();
+    };
+    syncCycleOnly();
+  }
+
+  function syncCycleOnly() {
+    const lobj = getLayerObj();
+    const cycSel = el('cycleSelect');
+    cycSel.innerHTML = '';
+    if (!lobj || !lobj.regions || !lobj.regions[state.region]) return;
+    const cycs = Object.keys(lobj.regions[state.region].cycles || {}).sort().reverse();
+    cycs.forEach(c => {
+      const o = document.createElement('option');
+      o.value = c;
+      o.textContent = formatCycleLabel(c);
+      cycSel.appendChild(o);
+    });
+    if (!cycs.includes(state.cycle)) state.cycle = cycs[0] || '';
+    cycSel.value = state.cycle;
+    cycSel.onchange = () => {
+      state.cycle = cycSel.value;
+      state.hourIdx = 0;
+      renderFrame();
+    };
+  }
+
+  function showEmpty(msg) {
+    const mobj = getActiveModelObj();
+    const mlabel = (mobj && mobj.label) ? mobj.label : state.model.toUpperCase();
+    el('stageTitle').textContent = mlabel;
+    el('stageMeta').textContent = '';
+    el('frameImg').style.display = 'none';
+    el('emptyState').style.display = 'block';
+    el('emptyState').textContent = msg;
+    el('hoursGrid').innerHTML = '';
+    el('frameCounter').textContent = '';
+    el('prevBtn').disabled = true;
+    el('nextBtn').disabled = true;
   }
 
   function renderFrame() {
-    const mobj = config && config.models[state.model];
+    const mobj = getActiveModelObj();
+    const lobj = getLayerObj();
     const cobj = getCycleObj();
-    const grid = el('hoursGrid');
-    const links = el('mediaLinks');
-    grid.innerHTML = '';
-    links.innerHTML = '';
-
-    if (mobj && mobj.status === 'no_active_storm') {
-      el('frameTitle').textContent = state.model.toUpperCase() + ': no active storm';
-      el('frameImg').removeAttribute('src');
-      return;
-    }
-    if (!cobj || !cobj.hours || !cobj.hours.length) {
-      el('frameTitle').textContent = 'No frames rendered for ' + [state.model, state.storm, state.layer, state.region, state.cycle].filter(Boolean).join(' / ');
-      el('frameImg').removeAttribute('src');
+    if (!mobj || !lobj || !cobj || !cobj.hours || !cobj.hours.length) {
+      showEmpty((mobj && mobj.note) ? mobj.note : 'No data yet');
       return;
     }
 
     if (state.hourIdx >= cobj.hours.length) state.hourIdx = 0;
-    const hrs = cobj.hours;
-    const h = hrs[state.hourIdx];
-    const fstr = 'f' + pad3(h);
-    const baseParts = state.storm ? [state.model, state.storm, state.layer, state.region] : [state.model, state.layer, state.region];
-    const imgUrl = './' + baseParts.concat(['single', state.cycle, fstr + '.png']).join('/');
-    el('frameImg').src = imgUrl;
-    el('frameTitle').textContent = [state.model.toUpperCase(), state.storm ? state.storm.toUpperCase() : null, state.layer, state.region, state.cycle, fstr].filter(Boolean).join(' | ');
+    const hr = cobj.hours[state.hourIdx];
+    const mlabel = mobj.label || state.model.toUpperCase();
+    const stormTag = state.storm ? (' (' + state.storm.toUpperCase() + ')') : '';
+    el('stageTitle').textContent = mlabel + stormTag + ' - ' + lobj.name;
+    const times = formatInitValid(state.cycle, hr);
+    el('stageMeta').textContent =
+      'Init: ' + times.init + '   |   Valid: ' + times.valid + '   |   Forecast Hour: f' + pad3(hr);
 
-    hrs.forEach((hv, idx) => {
-      const btn = document.createElement('button');
-      btn.className = 'hr-btn' + (idx === state.hourIdx ? ' active' : '');
-      btn.textContent = 'f' + pad3(hv);
-      btn.onclick = () => { stopPlay(); state.hourIdx = idx; renderFrame(); };
-      grid.appendChild(btn);
-    });
+    const img = el('frameImg');
+    const url = frameUrl(hr);
+    img.src = url;
+    img.style.display = 'block';
+    el('emptyState').style.display = 'none';
 
-    const gifs = cobj.gifs || [];
-    const videos = cobj.videos || [];
-    if (!gifs.length && !videos.length) {
-      links.textContent = 'No GIF/MP4 loops for this cycle yet';
-    } else {
-      for (const g of gifs) {
-        const a = document.createElement('a');
-        a.href = './' + baseParts.concat(['gif', state.cycle, g]).join('/');
-        a.target = '_blank';
-        a.textContent = 'GIF: ' + g;
-        links.appendChild(a);
-      }
-      for (const v of videos) {
-        const a = document.createElement('a');
-        a.href = './' + baseParts.concat(['video', state.cycle, v]).join('/');
-        a.target = '_blank';
-        a.textContent = 'MP4: ' + v;
-        links.appendChild(a);
-      }
+    // Preload next hour for fast stepping on static hosts
+    if (cobj.hours.length > 1) {
+      const nextHr = cobj.hours[(state.hourIdx + 1) % cobj.hours.length];
+      preloadCache.src = frameUrl(nextHr);
     }
+
+    el('frameCounter').textContent = 'Frame ' + (state.hourIdx + 1) + ' / ' + cobj.hours.length;
+    el('prevBtn').disabled = cobj.hours.length <= 1;
+    el('nextBtn').disabled = cobj.hours.length <= 1;
+
+    const grid = el('hoursGrid');
+    grid.innerHTML = '';
+    cobj.hours.forEach((h, idx) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'hour-chip' + (idx === state.hourIdx ? ' active' : '');
+      b.textContent = 'f' + pad3(h);
+      b.onclick = () => {
+        state.hourIdx = idx;
+        renderFrame();
+      };
+      grid.appendChild(b);
+    });
   }
 
   function step(delta) {
@@ -589,31 +993,10 @@ _DEMO_HTML = """<!DOCTYPE html>
     renderFrame();
   }
 
-  function stopPlay() {
-    if (state.timer) { clearInterval(state.timer); state.timer = null; }
-    state.playing = false;
-    el('playBtn').textContent = 'Play';
-  }
+  el('prevBtn').onclick = () => step(-1);
+  el('nextBtn').onclick = () => step(1);
 
-  el('prevBtn').onclick = () => { stopPlay(); step(-1); };
-  el('nextBtn').onclick = () => { stopPlay(); step(1); };
-  el('playBtn').onclick = () => {
-    if (state.playing) {
-      stopPlay();
-    } else {
-      state.playing = true;
-      el('playBtn').textContent = 'Pause';
-      const ms = parseInt(el('speedSelect').value, 10) || 600;
-      state.timer = setInterval(() => step(1), ms);
-    }
-  };
-  el('speedSelect').onchange = () => {
-    if (state.playing) { stopPlay(); el('playBtn').click(); }
-  };
-  el('refreshBtn').onclick = () => loadAll(true);
-
-  loadAll(false);
-  setInterval(() => loadAll(true), 60000);
+  loadConfig();
 })();
 </script>
 </body>
@@ -625,12 +1008,25 @@ def write_demo_viewer(
     output_root: Path,
     project_root: Path,
     s3_backend: Optional[Any] = None,
+    html_dir: Optional[Path] = None,
+    asset_prefix: str = "",
 ) -> Tuple[Path, Path]:
-    """Generate demo_config.json and self-contained demo.html in output_root (and upload to S3)."""
+    """Generate demo_config.json and self-contained demo.html."""
     output_root.mkdir(parents=True, exist_ok=True)
-    cfg = build_demo_config(output_root, project_root)
-    cfg_path = output_root / "demo_config.json"
-    html_path = output_root / "demo.html"
+    target_dir = html_dir or output_root
+    target_dir.mkdir(parents=True, exist_ok=True)
+
+    logo_rel = ""
+    logo_src = _find_logo_source(project_root)
+    if logo_src is not None:
+        logo_dst = (target_dir / asset_prefix / "spartan_logo.png") if asset_prefix else (target_dir / "spartan_logo.png")
+        logo_dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(logo_src, logo_dst)
+        logo_rel = f"{asset_prefix.strip('/')}/spartan_logo.png" if asset_prefix.strip("/") else "spartan_logo.png"
+
+    cfg = build_demo_config(output_root, project_root, asset_prefix=asset_prefix, logo_rel=logo_rel)
+    cfg_path = target_dir / "demo_config.json"
+    html_path = target_dir / "demo.html"
     cfg_path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
     html_path.write_text(_DEMO_HTML, encoding="utf-8")
 
