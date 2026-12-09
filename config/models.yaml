@@ -443,6 +443,7 @@ models:
     - height_850_wind
     - height_700_wind
     - vort_500mb
+    - sim_ir
     sources:
       primary:
         type: noaa_nomads
@@ -502,6 +503,7 @@ models:
     - height_850_wind
     - height_700_wind
     - vort_500mb
+    - sim_ir
     sources:
       primary:
         type: noaa_nomads

@@ -152,7 +152,7 @@ class HAFSAdapter:
             _add("UGRD", lvl)
             _add("VGRD", lvl)
             _add("HGT", lvl)
-        elif kind in ("temp_f", "percent"):
+        elif kind in ("temp_f", "percent", "sim_ir"):
             _add(lcfg["var"], lcfg["level"])
 
         # Contours overlay (default PRMSL if mslp_var/contours configured)
@@ -241,6 +241,10 @@ class HAFSAdapter:
             pw_raw = _extract_grid(_get_da(lcfg.get("var", "PWAT"), lcfg.get("level", "entire atmosphere (considered as a single layer)")))
             unit_scale = float(lcfg.get("unit_scale", 1.0))
             field = pw_raw * unit_scale
+        elif kind == "sim_ir":
+            raw = _extract_grid(_get_da(lcfg["var"], lcfg["level"]))
+            raw = np.where((raw >= 9000.0) | (raw <= 0.0), np.nan, raw)
+            field = raw * float(lcfg.get("scale", 1.0)) + float(lcfg.get("offset", -273.15))
         else:
             raise ValueError(f"Unsupported HAFS layer kind: {kind}")
 
