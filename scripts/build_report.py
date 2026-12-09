@@ -171,11 +171,14 @@ def _scan_local_model(
     active = list(mcfg.get("active_layers") or [])
     stale_h = float(mcfg.get("stale_hours", 12.0))
     mdir = output_root / model
+    scan_roots: List[Tuple[Optional[str], Path]] = [(None, mdir)]
     if model in ("hafsa", "hafsb"):
         # Check for any storm subdirs
-        storm_dirs = [p for p in mdir.iterdir() if p.is_dir() and p.name not in active] if mdir.exists() else []
+        storm_dirs = sorted([p for p in mdir.iterdir() if p.is_dir() and p.name not in active], key=lambda p: p.name) if mdir.exists() else []
         if not storm_dirs and not (mdir / (active[0] if active else "")).exists():
             return {"model": model, "status": "no_active_storm", "cycle": "none", "layers": [], "blocked": []}
+        if storm_dirs:
+            scan_roots = [(p.name, p) for p in storm_dirs]
 
     cards: List[Dict[str, Any]] = []
     cycles_seen: set[str] = set()
@@ -188,11 +191,12 @@ def _scan_local_model(
     failed_cnt = 0
 
     THUMBS_DIR.mkdir(parents=True, exist_ok=True)
-    for lid in active:
+    for storm_id, root_dir in scan_roots:
+      for lid in active:
         lcfg = pl.get(lid) or {}
         ct = str(lcfg.get("colortable") or "n/a")
         p_status = str((pal_sources.get("palettes") or {}).get(ct, {}).get("status") or "VERIFIED")
-        lroot = mdir / lid / region
+        lroot = root_dir / lid / region
         lptr = lroot / "single" / "latest.json"
         cycle = None
         if lptr.exists():
@@ -206,7 +210,7 @@ def _scan_local_model(
 
         if not cycle:
             skipped_cnt += 1
-            cards.append({"id": lid, "name": lid, "group": LAYER_GROUP_MAP.get(lid, "Surface: Temperature"), "status": "skipped", "palette_status": p_status, "qc": "NO DATA"})
+            cards.append({"id": lid, "storm_id": storm_id, "name": f"[{storm_id.upper()}] {lid}" if storm_id else lid, "group": LAYER_GROUP_MAP.get(lid, "Surface: Temperature"), "status": "skipped", "palette_status": p_status, "qc": "NO DATA"})
             continue
 
         cycles_seen.add(cycle)
@@ -223,12 +227,13 @@ def _scan_local_model(
         pick_h = _pick_frame(hrs)
         thumb_rel = None
         png_url = None
+        url_prefix = f"{base_url.rstrip('/')}/{model}/{storm_id}" if storm_id else f"{base_url.rstrip('/')}/{model}"
         if pick_h is not None:
             src_png = sdir / f"f{pick_h:03d}.png"
-            tname = f"{model}_{lid}_{cycle}_f{pick_h:03d}.png"
+            tname = f"{model}_{storm_id + '_' if storm_id else ''}{lid}_{cycle}_f{pick_h:03d}.png"
             if _make_thumb(src_png, None, THUMBS_DIR / tname):
                 thumb_rel = f"thumbs/{tname}"
-            png_url = f"{base_url.rstrip('/')}/{model}/{lid}/{region}/single/{cycle}/f{pick_h:03d}.png"
+            png_url = f"{url_prefix}/{lid}/{region}/single/{cycle}/f{pick_h:03d}.png"
 
         mpath = sdir / "manifest.json"
         md = read_manifest_details(mpath, lid, gdir)
@@ -593,7 +598,7 @@ def export_public_demo(
 
     filter_set = set(layers_filter) if layers_filter else None
     reports: List[Dict[str, Any]] = []
-    for m in ("gfs", "hrrr", "hafsa", "hafsb"):
+    for m in ("gfs", "hrrr", "rrfs", "hafsa", "hafsb"):
         rep = _scan_local_model(m, models_cfg.get(m, {}), output_root, pl, pal_sources, "assets")
         kept_cards: List[Dict[str, Any]] = []
         for card in rep.get("layers", []):
@@ -603,13 +608,23 @@ def export_public_demo(
             if card.get("status") != "rendered":
                 continue
             cyc = card["cycle"]
-            # Locate region from png_url: assets/{model}/{lid}/{region}/single/{cycle}/...
+            storm_id = card.get("storm_id")
+            # Locate region from png_url: assets/{model}/[{storm}/]{lid}/{region}/single/{cycle}/...
             parts = Path(card["png_url"]).parts
-            if len(parts) < 6:
-                continue
-            reg = parts[3]
-            src_layer = output_root / m / lid / reg
-            dst_layer = assets_dir / m / lid / reg
+            if storm_id:
+                if len(parts) < 7:
+                    continue
+                reg = parts[4]
+                src_layer = output_root / m / storm_id / lid / reg
+                dst_layer = assets_dir / m / storm_id / lid / reg
+                asset_rel_base = f"assets/{m}/{storm_id}/{lid}/{reg}"
+            else:
+                if len(parts) < 6:
+                    continue
+                reg = parts[3]
+                src_layer = output_root / m / lid / reg
+                dst_layer = assets_dir / m / lid / reg
+                asset_rel_base = f"assets/{m}/{lid}/{reg}"
 
             # Copy thumbnail
             if card.get("thumb"):
@@ -636,8 +651,8 @@ def export_public_demo(
                 for p in chosen:
                     shutil.copy2(p, s_dst / p.name)
                 if chosen:
-                    card["png_url"] = f"assets/{m}/{lid}/{reg}/single/{cyc}/{chosen[0].name}"
-                    card["png_urls"] = [(p.stem, f"assets/{m}/{lid}/{reg}/single/{cyc}/{p.name}") for p in chosen]
+                    card["png_url"] = f"{asset_rel_base}/single/{cyc}/{chosen[0].name}"
+                    card["png_urls"] = [(p.stem, f"{asset_rel_base}/single/{cyc}/{p.name}") for p in chosen]
 
             # Copy ALL GIF segments & ALL MP4s
             new_gifs: List[str] = []
@@ -648,7 +663,7 @@ def export_public_demo(
                     gdst = dst_layer / "gif" / cyc
                     gdst.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(gsrc, gdst / gname)
-                    new_gifs.append(f"assets/{m}/{lid}/{reg}/gif/{cyc}/{gname}")
+                    new_gifs.append(f"{asset_rel_base}/gif/{cyc}/{gname}")
             card["gif_urls"] = new_gifs
 
             new_mp4s: List[str] = []
@@ -659,7 +674,7 @@ def export_public_demo(
                     vdst = dst_layer / "video" / cyc
                     vdst.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(vsrc, vdst / vname)
-                    new_mp4s.append(f"assets/{m}/{lid}/{reg}/video/{cyc}/{vname}")
+                    new_mp4s.append(f"{asset_rel_base}/video/{cyc}/{vname}")
             card["mp4_urls"] = new_mp4s
 
             missing: List[str] = []
@@ -747,11 +762,11 @@ def main() -> None:
             aws_secret_access_key=os.environ.get("AWS_SECRET_ACCESS_KEY", "minioadmin"),
         )
         base = args.base_url or "http://localhost:8080/data/"
-        for m in ("gfs", "hrrr", "hafsa", "hafsb"):
+        for m in ("gfs", "hrrr", "rrfs", "hafsa", "hafsb"):
             reports.append(_scan_s3_model(m, models_cfg.get(m, {}), s3, args.s3_bucket, args.s3_prefix, pl, pal_sources, base))
     else:
         base = args.base_url or "../output"
-        for m in ("gfs", "hrrr", "hafsa", "hafsb"):
+        for m in ("gfs", "hrrr", "rrfs", "hafsa", "hafsb"):
             reports.append(_scan_local_model(m, models_cfg.get(m, {}), args.output_root, pl, pal_sources, base))
 
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")

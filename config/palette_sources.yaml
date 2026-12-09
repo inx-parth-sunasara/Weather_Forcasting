@@ -63,9 +63,9 @@ palettes:
       RGB dist=5.37
   hafs_pwat_wind:
     source: tropicaltidbits
-    reference_file: data/reference/tidbits_hafs_pwat_850wind_bar.png
-    status: PENDING_REFERENCE
-    note: Bar sampled from Tidbits HAFS-A INVEST-97S PWAT+850mb wind screenshot
+    reference_file: data/reference/tidbits_hafs_pwat_wind_05s_bar.png
+    status: TEMPORARY_COPY
+    note: Cropped from Tidbits HAFS-A BERTRAND-05S 00z Dec 09 PWAT 3..90 mm bar; bar_to_colortable/legend_vs_source mean RGB dist=24.00 (p95=36.38, >40=2) vs existing 48-stop table
   hafs_vort_850:
     source: tropicaltidbits
     reference_file: data/reference/tidbits_hafs_vort_850_bar.png

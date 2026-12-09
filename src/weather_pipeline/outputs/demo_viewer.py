@@ -88,27 +88,13 @@ def build_demo_config(output_root: Path, project_root: Path) -> Dict[str, Any]:
         "helicity_0_3km": "derived",
     }
 
-    models_out: Dict[str, Any] = {}
-    for model_id in ("gfs", "hrrr", "hafsa", "hafsb"):
-        mcfg = models_cfg.get(model_id)
-        mdir = output_root / model_id
-        if not mcfg and not mdir.exists():
-            continue
-        active_order = list((mcfg or {}).get("active_layers") or [])
-        found_layers: List[str] = []
-        if mdir.exists():
-            found_layers = sorted(p.name for p in mdir.iterdir() if p.is_dir())
-        ordered_layers = [lid for lid in active_order if lid in found_layers or mcfg]
-        for lid in found_layers:
-            if lid not in ordered_layers:
-                ordered_layers.append(lid)
-
-        layer_entries: List[Dict[str, Any]] = []
+    def _scan_dir_layers(base_dir: Path, ordered_layers: List[str]) -> List[Dict[str, Any]]:
+        entries: List[Dict[str, Any]] = []
         for lid in ordered_layers:
             lcfg = layers_cfg.get(lid) if isinstance(layers_cfg, dict) else {}
             if not isinstance(lcfg, dict):
                 lcfg = {}
-            ldir = mdir / lid
+            ldir = base_dir / lid
             regions_map: Dict[str, Any] = {}
             palette_status = _palette_status_for_layer(lcfg)
             if ldir.exists():
@@ -152,7 +138,7 @@ def build_demo_config(output_root: Path, project_root: Path) -> Dict[str, Any]:
             cat_info = cat_map.get(lid, {})
             group = group_hints.get(lid) or cat_info.get("category") or "other"
             display_name = str(lcfg.get("display_name") or lcfg.get("name") or cat_info.get("name") or lid)
-            layer_entries.append(
+            entries.append(
                 {
                     "id": lid,
                     "name": display_name,
@@ -161,7 +147,64 @@ def build_demo_config(output_root: Path, project_root: Path) -> Dict[str, Any]:
                     "regions": regions_map,
                 }
             )
+        return entries
 
+    models_out: Dict[str, Any] = {}
+    for model_id in ("gfs", "hrrr", "rrfs", "hafsa", "hafsb"):
+        mcfg = models_cfg.get(model_id)
+        mdir = output_root / model_id
+        if not mcfg and not mdir.exists():
+            continue
+        active_order = list((mcfg or {}).get("active_layers") or [])
+        active_set = set(active_order)
+
+        if model_id in ("hafsa", "hafsb"):
+            storm_dirs = (
+                sorted(p for p in mdir.iterdir() if p.is_dir() and p.name not in active_set)
+                if mdir.exists()
+                else []
+            )
+            storms_map: Dict[str, Any] = {}
+            for sdir_root in storm_dirs:
+                found_l = sorted(p.name for p in sdir_root.iterdir() if p.is_dir())
+                ord_l = [lid for lid in active_order if lid in found_l or mcfg]
+                for lid in found_l:
+                    if lid not in ord_l:
+                        ord_l.append(lid)
+                s_entries = _scan_dir_layers(sdir_root, ord_l)
+                if any(e.get("regions") for e in s_entries):
+                    storms_map[sdir_root.name] = {
+                        "id": sdir_root.name,
+                        "label": sdir_root.name.upper(),
+                        "layers": s_entries,
+                    }
+            if storms_map:
+                first_storm = next(iter(storms_map.values()))
+                models_out[model_id] = {
+                    "label": model_id.upper(),
+                    "default_region": str((mcfg or {}).get("default_region") or "HAFS_storm"),
+                    "storms": storms_map,
+                    "layers": first_storm["layers"],
+                }
+            else:
+                models_out[model_id] = {
+                    "label": model_id.upper(),
+                    "default_region": str((mcfg or {}).get("default_region") or "HAFS_storm"),
+                    "status": "no_active_storm",
+                    "storms": {},
+                    "layers": [],
+                }
+            continue
+
+        found_layers: List[str] = []
+        if mdir.exists():
+            found_layers = sorted(p.name for p in mdir.iterdir() if p.is_dir())
+        ordered_layers = [lid for lid in active_order if lid in found_layers or mcfg]
+        for lid in found_layers:
+            if lid not in ordered_layers:
+                ordered_layers.append(lid)
+
+        layer_entries = _scan_dir_layers(mdir, ordered_layers)
         if layer_entries:
             models_out[model_id] = {
                 "label": model_id.upper(),
@@ -236,6 +279,9 @@ _DEMO_HTML = """<!DOCTYPE html>
 </header>
 
 <section class="controls">
+  <label id="stormLabel" style="display:none">Storm
+    <select id="stormSelect"></select>
+  </label>
   <label>Run (Cycle)
     <select id="runSelect"></select>
   </label>
@@ -277,7 +323,7 @@ _DEMO_HTML = """<!DOCTYPE html>
 (function() {
   let config = null;
   let runsByModel = {};
-  let state = { model: null, cycle: null, layer: null, region: null, hourIdx: 0, playing: false, timer: null };
+  let state = { model: null, storm: null, cycle: null, layer: null, region: null, hourIdx: 0, playing: false, timer: null };
 
   const el = (id) => document.getElementById(id);
   const pad3 = (n) => String(n).padStart(3, '0');
@@ -320,6 +366,7 @@ _DEMO_HTML = """<!DOCTYPE html>
       b.onclick = () => {
         stopPlay();
         state.model = mk;
+        state.storm = null;
         state.cycle = null;
         state.layer = null;
         state.region = null;
@@ -331,13 +378,24 @@ _DEMO_HTML = """<!DOCTYPE html>
     }
   }
 
+  function activeLayersForModel(mk) {
+    const mobj = (config && config.models && config.models[mk]) || {};
+    if (mobj.storms && state.storm && mobj.storms[state.storm]) {
+      return mobj.storms[state.storm].layers || [];
+    }
+    return mobj.layers || [];
+  }
+
   function getAvailableCycles(mk) {
-    const ridx = runsByModel[mk];
-    if (ridx && Array.isArray(ridx.runs) && ridx.runs.length) {
-      return { latestComplete: ridx.latest_complete, runs: ridx.runs };
+    const mobj = (config && config.models && config.models[mk]) || {};
+    if (!mobj.storms) {
+      const ridx = runsByModel[mk];
+      if (ridx && Array.isArray(ridx.runs) && ridx.runs.length) {
+        return { latestComplete: ridx.latest_complete, runs: ridx.runs };
+      }
     }
     const seen = new Map();
-    const layers = (config.models[mk] || {}).layers || [];
+    const layers = activeLayersForModel(mk);
     for (const l of layers) {
       for (const rv of Object.values(l.regions || {})) {
         for (const [cid, cv] of Object.entries(rv.cycles || {})) {
@@ -353,6 +411,29 @@ _DEMO_HTML = """<!DOCTYPE html>
   function populateControls(preserveSelection) {
     if (!state.model) return;
     const mobj = config.models[state.model];
+    const stormLbl = el('stormLabel');
+    const stormSel = el('stormSelect');
+    const stormKeys = mobj && mobj.storms ? Object.keys(mobj.storms) : [];
+    if (stormKeys.length > 0) {
+      stormLbl.style.display = '';
+      stormSel.innerHTML = '';
+      for (const sk of stormKeys) {
+        const opt = document.createElement('option');
+        opt.value = sk;
+        opt.textContent = (mobj.storms[sk].label || sk.toUpperCase());
+        stormSel.appendChild(opt);
+      }
+      if (!preserveSelection || !stormKeys.includes(state.storm)) {
+        state.storm = stormKeys[0];
+      }
+      stormSel.value = state.storm;
+      stormSel.onchange = () => { stopPlay(); state.storm = stormSel.value; state.cycle = null; state.hourIdx = 0; populateControls(true); };
+    } else {
+      stormLbl.style.display = 'none';
+      stormSel.innerHTML = '';
+      state.storm = null;
+    }
+
     const { latestComplete, runs } = getAvailableCycles(state.model);
 
     const runSel = el('runSelect');
@@ -384,8 +465,7 @@ _DEMO_HTML = """<!DOCTYPE html>
   }
 
   function renderLayerOptions(preserveSelection) {
-    const mobj = config.models[state.model];
-    const layers = (mobj.layers || []).filter(l => Object.keys(l.regions || {}).length > 0);
+    const layers = activeLayersForModel(state.model).filter(l => Object.keys(l.regions || {}).length > 0);
     const layerSel = el('layerSelect');
     layerSel.innerHTML = '';
     const groups = {};
@@ -414,7 +494,7 @@ _DEMO_HTML = """<!DOCTYPE html>
 
   function renderRegionOptions(preserveSelection) {
     const mobj = config.models[state.model];
-    const lobj = (mobj.layers || []).find(l => l.id === state.layer);
+    const lobj = activeLayersForModel(state.model).find(l => l.id === state.layer);
     const regSel = el('regionSelect');
     regSel.innerHTML = '';
     const pb = el('paletteBadge');
@@ -439,21 +519,26 @@ _DEMO_HTML = """<!DOCTYPE html>
   }
 
   function getCycleObj() {
-    const mobj = config && config.models[state.model];
-    const lobj = mobj && (mobj.layers || []).find(l => l.id === state.layer);
+    const lobj = activeLayersForModel(state.model).find(l => l.id === state.layer);
     const robj = lobj && lobj.regions && lobj.regions[state.region];
     return robj && robj.cycles && robj.cycles[state.cycle];
   }
 
   function renderFrame() {
+    const mobj = config && config.models[state.model];
     const cobj = getCycleObj();
     const grid = el('hoursGrid');
     const links = el('mediaLinks');
     grid.innerHTML = '';
     links.innerHTML = '';
 
+    if (mobj && mobj.status === 'no_active_storm') {
+      el('frameTitle').textContent = state.model.toUpperCase() + ': no active storm';
+      el('frameImg').removeAttribute('src');
+      return;
+    }
     if (!cobj || !cobj.hours || !cobj.hours.length) {
-      el('frameTitle').textContent = 'No frames rendered for ' + [state.model, state.layer, state.region, state.cycle].join(' / ');
+      el('frameTitle').textContent = 'No frames rendered for ' + [state.model, state.storm, state.layer, state.region, state.cycle].filter(Boolean).join(' / ');
       el('frameImg').removeAttribute('src');
       return;
     }
@@ -462,9 +547,10 @@ _DEMO_HTML = """<!DOCTYPE html>
     const hrs = cobj.hours;
     const h = hrs[state.hourIdx];
     const fstr = 'f' + pad3(h);
-    const imgUrl = './' + [state.model, state.layer, state.region, 'single', state.cycle, fstr + '.png'].join('/');
+    const baseParts = state.storm ? [state.model, state.storm, state.layer, state.region] : [state.model, state.layer, state.region];
+    const imgUrl = './' + baseParts.concat(['single', state.cycle, fstr + '.png']).join('/');
     el('frameImg').src = imgUrl;
-    el('frameTitle').textContent = state.model.toUpperCase() + ' | ' + state.layer + ' | ' + state.region + ' | ' + state.cycle + ' | ' + fstr;
+    el('frameTitle').textContent = [state.model.toUpperCase(), state.storm ? state.storm.toUpperCase() : null, state.layer, state.region, state.cycle, fstr].filter(Boolean).join(' | ');
 
     hrs.forEach((hv, idx) => {
       const btn = document.createElement('button');
@@ -481,14 +567,14 @@ _DEMO_HTML = """<!DOCTYPE html>
     } else {
       for (const g of gifs) {
         const a = document.createElement('a');
-        a.href = './' + [state.model, state.layer, state.region, 'gif', state.cycle, g].join('/');
+        a.href = './' + baseParts.concat(['gif', state.cycle, g]).join('/');
         a.target = '_blank';
         a.textContent = 'GIF: ' + g;
         links.appendChild(a);
       }
       for (const v of videos) {
         const a = document.createElement('a');
-        a.href = './' + [state.model, state.layer, state.region, 'video', state.cycle, v].join('/');
+        a.href = './' + baseParts.concat(['video', state.cycle, v]).join('/');
         a.target = '_blank';
         a.textContent = 'MP4: ' + v;
         links.appendChild(a);
