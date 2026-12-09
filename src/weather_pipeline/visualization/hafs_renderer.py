@@ -37,12 +37,25 @@ def build_colortable_cmap_norm(
     under_white: bool,
     vmax: Optional[float] = None,
 ) -> Tuple[mcolors.ListedColormap, mcolors.BoundaryNorm]:
-    """Build discrete ListedColormap and BoundaryNorm from `colortables.yaml` stops."""
+    """Build discrete ListedColormap and BoundaryNorm from `colortables.yaml` stops or levels/colors."""
     ct_cfg = colortables_cfg[pal_id]
-    stops = ct_cfg["stops"]
-    eff_vmax = float(vmax) if vmax is not None else float(ct_cfg.get("vmax", stops[-1][0]))
-    bounds = [float(s[0]) for s in stops] + [eff_vmax]
-    colors = [s[1] for s in stops]
+    if "stops" in ct_cfg:
+        stops = ct_cfg["stops"]
+        eff_vmax = float(vmax) if vmax is not None else float(ct_cfg.get("vmax", stops[-1][0]))
+        bounds = [float(s[0]) for s in stops] + [eff_vmax]
+        colors = [s[1] for s in stops]
+    elif "levels_range" in ct_cfg and "colors" in ct_cfg:
+        colors = list(ct_cfg["colors"])
+        lr_vmin, lr_vmax, _ = ct_cfg["levels_range"]
+        bounds = list(np.linspace(float(lr_vmin), float(lr_vmax), len(colors) + 1))
+    elif "levels" in ct_cfg and "colors" in ct_cfg:
+        bounds = [float(x) for x in ct_cfg["levels"]]
+        colors = list(ct_cfg["colors"])
+        if len(bounds) == len(colors):
+            eff_vmax = float(vmax) if vmax is not None else float(ct_cfg.get("vmax", bounds[-1] + 5.0))
+            bounds = bounds + [eff_vmax]
+    else:
+        raise KeyError(f"Colortable '{pal_id}' missing 'stops' or 'levels'/'levels_range'+'colors'")
     cmap = mcolors.ListedColormap(colors)
     if under_white:
         cmap.set_under("#ffffff", alpha=0.0)
