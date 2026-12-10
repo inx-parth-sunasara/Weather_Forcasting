@@ -164,6 +164,8 @@ pipeline_layers:
       rrfs: MSLET
     mslp_level: mean sea level
     colortable: wind_10m_pivotal
+    model_colortables:
+      rrfs: rrfs_wind_10m_kt
     title: '{model_display} MSLP [mb] & 10M WIND [kt]'
     cbar_ticks:
     - 10
@@ -427,6 +429,8 @@ pipeline_layers:
   precip_total:
     kind: qpf_total
     colortable: qpf_pivotal
+    model_colortables:
+      rrfs: rrfs_qpf_in
     title: '{model_display} TOTAL PRECIPITATION [in]'
     cbar_ticks:
     - 0.01
@@ -485,6 +489,8 @@ pipeline_layers:
   precip_1h:
     kind: qpf_step_1h
     colortable: qpf_pivotal
+    model_colortables:
+      rrfs: rrfs_qpf_in
     title: '{model_display} 1-H PRECIPITATION [in]'
     cbar_ticks:
     - 0.01
@@ -1207,11 +1213,15 @@ pipeline_layers:
     kind: scalar
     var: REFC
     level: entire atmosphere
+    level_by_model:
+      rrfs: entire atmosphere (considered as a single layer)
     sparse: true
     under_white: true
     units_conversion: identity (dBZ)
     palette_family: REFC_DBZ
     colortable: tmp_REFC_DBZ
+    model_colortables:
+      rrfs: rrfs_reflectivity_dbz
     title: '{model_display} COMPOSITE REFLECTIVITY [dBZ]'
     cbar_label: dBZ
     forecast_hours_ref: models.yaml
@@ -1574,6 +1584,8 @@ pipeline_layers:
       hrrr: 6.0
       rrfs: 6.0
     colortable: qpf_pivotal
+    model_colortables:
+      rrfs: rrfs_qpf_in
     title: '{model_display} TOTAL PRECIPITATION [in] & MSLP [mb]'
     cbar_ticks: [0.01, 0.1, 0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 10.0, 15.0]
     cbar_label: in
@@ -1718,4 +1730,69 @@ pipeline_layers:
     cbar_ticks: [-90, -80, -70, -60, -50, -40, -30, -20, -10, 0, 10, 20]
     cbar_label: '°C'
     under_white: false
+    status: TEMPORARY_COPY
+  reflectivity_1km:
+    kind: scalar
+    var: REFD
+    level: 1000 m above ground
+    sparse: true
+    under_white: true
+    colortable: rrfs_reflectivity_dbz
+    title: '{model_display} 1km AGL SIMULATED RADAR [dBZ]'
+    cbar_ticks: [10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70]
+    cbar_label: dBZ
+    status: TEMPORARY_COPY
+  wind_80m:
+    kind: upper_wind
+    level: 80 m above ground
+    style: wind_barbs
+    barb_step:
+      rrfs: 36
+    colortable: rrfs_wind_10m_kt
+    title: '{model_display} 80m WIND [kt]'
+    cbar_ticks: [10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60]
+    cbar_label: kt
+    under_white: true
+    status: TEMPORARY_COPY
+  gust_10m_max:
+    kind: scalar
+    var: WIND
+    level: 10 m above ground
+    scale: 1.94384
+    offset: 0.0
+    colortable: tmp_GUST_KT
+    title: '{model_display} 10m MAX WIND GUSTS [kt]'
+    cbar_ticks: [4, 12, 20, 30, 46, 60, 72, 90, 135]
+    cbar_label: kt
+    allow_uniform_f000: true
+    status: TEMPORARY_COPY
+  helicity_6h_max:
+    kind: mxuphl_6h_max
+    level: 3000-0 m above ground
+    sparse: true
+    under_white: true
+    colortable: rrfs_uh03_max
+    title: '{model_display} 6-H MAX UPDRAFT HELICITY 0-3km [m2/s2]'
+    cbar_ticks: [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190]
+    cbar_label: m2/s2
+    status: TEMPORARY_COPY
+  significant_tornado:
+    kind: stp_fixed
+    sparse: true
+    under_white: true
+    allow_uniform_f000: true
+    colortable: rrfs_stp
+    title: '{model_display} SIGNIFICANT TORNADO PARAMETER (FIXED)'
+    cbar_ticks: [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 5.5, 6, 8.5]
+    cbar_label: STP
+    status: TEMPORARY_COPY
+  supercell_composite:
+    kind: scp_sfc
+    sparse: true
+    under_white: true
+    allow_uniform_f000: true
+    colortable: rrfs_scp
+    title: '{model_display} SUPERCELL COMPOSITE (SURFACE-BASED)'
+    cbar_ticks: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 34, 38, 42, 46]
+    cbar_label: SCP
     status: TEMPORARY_COPY

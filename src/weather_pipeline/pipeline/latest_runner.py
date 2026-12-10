@@ -166,7 +166,7 @@ def required_queries_for_layer_hour(
             {"var": "UGRD", "level": lvl, "tag": "UGRD"},
             {"var": "VGRD", "level": lvl, "tag": "VGRD"},
         ])
-        if lcfg.get("style") != "client_streamlines":
+        if lcfg.get("style") not in ("client_streamlines", "wind_barbs"):
             qs.append({"var": "HGT", "level": lvl, "tag": "HGT"})
     elif kind == "rh_mean":
         for lvl in lcfg["levels"]:
@@ -246,7 +246,8 @@ def required_queries_for_layer_hour(
             {"var": "VGRD", "level": "10 m above ground", "tag": "VGRD"},
         ])
     elif kind == "scalar":
-        qs.append({"var": lcfg["var"], "level": lcfg["level"], "tag": lcfg["var"]})
+        lv = (lcfg.get("level_by_model") or {}).get(model, lcfg["level"])
+        qs.append({"var": lcfg["var"], "level": lv, "tag": lcfg["var"]})
     elif kind == "thickness_1000_500":
         qs.extend([
             {"var": "HGT", "level": "500 mb", "tag": "HGT500"},
@@ -296,6 +297,30 @@ def required_queries_for_layer_hour(
         qs.extend([
             {"var": "TMP", "level": "2 m above ground", "tag": "T2M"},
             {"var": "DPT", "level": "2 m above ground", "tag": "D2M"},
+        ])
+    elif kind == "mxuphl_6h_max" and hour >= 1:
+        lv = lcfg.get("level", "3000-0 m above ground")
+        for hr in range(max(1, hour - 5), hour + 1):
+            if hr == hour:
+                qs.append({"var": "MXUPHL", "level": lv, "tag": "MXUPHL"})
+            else:
+                qs.append({"__extra_hour": hr, "var": "MXUPHL", "level": lv, "tag": "MXUPHL"})
+    elif kind == "stp_fixed":
+        qs.extend([
+            {"var": "CAPE", "level": "surface", "tag": "CAPE_SFC"},
+            {"var": "CIN", "level": "surface", "tag": "CIN_SFC"},
+            {"var": "HLCY", "level": "1000-0 m above ground", "tag": "SRH_1KM"},
+            {"var": "VUCSH", "level": "0-6000 m above ground", "tag": "U_SHEAR_6KM"},
+            {"var": "VVCSH", "level": "0-6000 m above ground", "tag": "V_SHEAR_6KM"},
+            {"var": "HGT", "level": "level of adiabatic condensation from sfc", "tag": "HGT_LCL"},
+            {"var": "HGT", "level": "surface", "tag": "HGT_SFC"},
+        ])
+    elif kind == "scp_sfc":
+        qs.extend([
+            {"var": "CAPE", "level": "surface", "tag": "CAPE_SFC"},
+            {"var": "HLCY", "level": "3000-0 m above ground", "tag": "SRH_3KM"},
+            {"var": "VUCSH", "level": "0-6000 m above ground", "tag": "U_SHEAR_6KM"},
+            {"var": "VVCSH", "level": "0-6000 m above ground", "tag": "V_SHEAR_6KM"},
         ])
     return qs
 
@@ -957,6 +982,8 @@ def _required_hours_for_frame(model: str, lcfg: Dict[str, Any], h: int) -> List[
         return [h, h - win] if h > win else [h]
     if kind == "mslp_change_24h" and h >= 24:
         return [h, h - 24]
+    if kind == "mxuphl_6h_max" and h >= 1:
+        return list(range(max(1, h - 5), h + 1))
     return [h]
 
 
@@ -1091,6 +1118,14 @@ def _render_frame_task(job: Dict[str, Any]) -> Dict[str, Any]:
                 speed_contour_levels=spd_lvls,
                 grid_proj=meta.get("grid_proj"),
             )
+        elif lcfg.get("style") == "wind_barbs":
+            bstep_cfg = lcfg.get("barb_step", 12)
+            bstep = int(bstep_cfg[model]) if isinstance(bstep_cfg, dict) else int(bstep_cfg)
+            vec_im = ContourOverlay.render_overlay_rgba(
+                reg_cfg, lons=lons, lats=lats,
+                u_wind=u, v_wind=v, barb_step=bstep,
+                grid_proj=meta.get("grid_proj"),
+            )
         else:
             hgt, _, _, _ = GribReader.read_message(hour_paths[h][("HGT", lv, None)], 1, lat_b, lon_b)
             bstep_cfg = lcfg.get("barb_step", 12)
@@ -1195,7 +1230,8 @@ def _render_frame_task(job: Dict[str, Any]) -> Dict[str, Any]:
         bt = str(lcfg.get("below_threshold", "transparent"))
         vals = wind_chill_f(UnitConverter.kelvin_to_fahrenheit(tk), np.hypot(u, v) * 2.23693629, below_threshold=bt)
     elif kind == "scalar":
-        raw, lats, lons, meta = GribReader.read_message(hour_paths[h][(lcfg["var"], lcfg["level"], None)], 1, lat_b, lon_b)
+        lv = (lcfg.get("level_by_model") or {}).get(model, lcfg["level"])
+        raw, lats, lons, meta = GribReader.read_message(hour_paths[h][(lcfg["var"], lv, None)], 1, lat_b, lon_b)
         vals = raw * float(lcfg.get("scale", 1.0)) + float(lcfg.get("offset", 0.0))
     elif kind == "thickness_1000_500":
         from ..processing.derived import thickness_1000_500_dam
@@ -1272,6 +1308,34 @@ def _render_frame_task(job: Dict[str, Any]) -> Dict[str, Any]:
         t2, lats, lons, meta = GribReader.read_message(hour_paths[h][("TMP", "2 m above ground", None)], 1, lat_b, lon_b)
         d2, _, _, _ = GribReader.read_message(hour_paths[h][("DPT", "2 m above ground", None)], 1, lat_b, lon_b)
         vals = lcl_height_m(t2 - 273.15, d2 - 273.15)
+    elif kind == "mxuphl_6h_max":
+        lv = lcfg.get("level", "3000-0 m above ground")
+        vals, lats, lons, meta = GribReader.read_message(hour_paths[h][("MXUPHL", lv, None)], 1, lat_b, lon_b)
+        for hr in range(max(1, h - 5), h):
+            v_prev, _, _, _ = GribReader.read_message(hour_paths[hr][("MXUPHL", lv, None)], 1, lat_b, lon_b)
+            vals = np.fmax(vals, v_prev)
+    elif kind == "stp_fixed":
+        cape, lats, lons, meta = GribReader.read_message(hour_paths[h][("CAPE", "surface", None)], 1, lat_b, lon_b)
+        cin, _, _, _ = GribReader.read_message(hour_paths[h][("CIN", "surface", None)], 1, lat_b, lon_b)
+        srh, _, _, _ = GribReader.read_message(hour_paths[h][("HLCY", "1000-0 m above ground", None)], 1, lat_b, lon_b)
+        ushear, _, _, _ = GribReader.read_message(hour_paths[h][("VUCSH", "0-6000 m above ground", None)], 1, lat_b, lon_b)
+        vshear, _, _, _ = GribReader.read_message(hour_paths[h][("VVCSH", "0-6000 m above ground", None)], 1, lat_b, lon_b)
+        hgt_lcl, _, _, _ = GribReader.read_message(hour_paths[h][("HGT", "level of adiabatic condensation from sfc", None)], 1, lat_b, lon_b)
+        hgt_sfc, _, _, _ = GribReader.read_message(hour_paths[h][("HGT", "surface", None)], 1, lat_b, lon_b)
+        lcl_agl = np.maximum(0.0, hgt_lcl - hgt_sfc)
+        lcl_term = np.where(lcl_agl < 1000.0, 1.0, np.where(lcl_agl > 2000.0, 0.0, (2000.0 - lcl_agl) / 1000.0))
+        shear = np.hypot(ushear, vshear)
+        shear_term = np.where(shear < 12.5, 0.0, np.where(shear > 30.0, 1.5, shear / 20.0))
+        cin_term = np.where(cin > -50.0, 1.0, np.where(cin < -200.0, 0.0, (200.0 + cin) / 150.0))
+        vals = np.maximum(0.0, (cape / 1500.0) * lcl_term * (np.maximum(0.0, srh) / 150.0) * shear_term * cin_term)
+    elif kind == "scp_sfc":
+        cape, lats, lons, meta = GribReader.read_message(hour_paths[h][("CAPE", "surface", None)], 1, lat_b, lon_b)
+        srh, _, _, _ = GribReader.read_message(hour_paths[h][("HLCY", "3000-0 m above ground", None)], 1, lat_b, lon_b)
+        ushear, _, _, _ = GribReader.read_message(hour_paths[h][("VUCSH", "0-6000 m above ground", None)], 1, lat_b, lon_b)
+        vshear, _, _, _ = GribReader.read_message(hour_paths[h][("VVCSH", "0-6000 m above ground", None)], 1, lat_b, lon_b)
+        shear = np.hypot(ushear, vshear)
+        shear_term = np.where(shear < 10.0, 0.0, np.where(shear >= 20.0, 1.0, shear / 20.0))
+        vals = np.maximum(0.0, (cape / 1000.0) * (np.maximum(0.0, srh) / 50.0) * shear_term)
     else:
         raise ValueError(f"Unsupported layer kind: {kind}")
 
@@ -1292,14 +1356,15 @@ def _render_frame_task(job: Dict[str, Any]) -> Dict[str, Any]:
         if lon_max > 180.0 or (lon_min <= 180.0 <= lon_max):
             eff_reg_cfg.setdefault("projection", {})["central_longitude"] = 180.0
 
+    pal_id = (lcfg.get("model_colortables") or {}).get(model, lcfg["colortable"])
     dest_png = Path(job["dest_png"])
     FastTemperatureRenderer.render_frame(
         vals_f=vals, lats=lats, lons=lons,
         subtitle=make_subtitle(meta, h, job["cycle_str"]), dest_path=dest_png,
         region_cfg=eff_reg_cfg, colortables_cfg=job["colortables"], branding_cfg=job["branding"],
-        model_id=model, model_display=job["model_display"], colortable_key=lcfg["colortable"],
+        model_id=model, model_display=job["model_display"], colortable_key=pal_id,
         title_text=(lcfg.get("title") or f"{{model_display}} {job['layer'].replace('_', ' ').upper()}").format(model_display=job["model_display"]),
-        cbar_ticks=_resolve_cbar_ticks(lcfg, job["colortables"]), cbar_label=lcfg.get("cbar_label", ""),
+        cbar_ticks=_resolve_cbar_ticks(lcfg, job["colortables"], model=model), cbar_label=lcfg.get("cbar_label", ""),
         under_white=bool(lcfg.get("under_white", False)), vector_overlay_im=vec_im,
         show_station_numbers=bool(lcfg.get("show_station_numbers", False)),
         allow_uniform=(
@@ -1424,11 +1489,12 @@ def _gif_segment_task(job: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _resolve_cbar_ticks(lcfg: Dict[str, Any], colortables: Dict[str, Any]) -> List[float]:
+def _resolve_cbar_ticks(lcfg: Dict[str, Any], colortables: Dict[str, Any], model: Optional[str] = None) -> List[float]:
     raw = lcfg.get("cbar_ticks")
     if isinstance(raw, list):
         return [float(x) for x in raw]
-    ct = colortables.get(str(lcfg.get("colortable") or ""), {}) or {}
+    ck = (lcfg.get("model_colortables") or {}).get(model, lcfg.get("colortable")) if model else lcfg.get("colortable")
+    ct = colortables.get(str(ck or ""), {}) or {}
     if isinstance(ct.get("ticks"), list):
         return [float(x) for x in ct["ticks"]]
     if isinstance(ct.get("stops"), list) and ct["stops"]:
@@ -1446,11 +1512,11 @@ def _prebuild_static_overlays(layer_specs: List[Dict[str, Any]], settings: Setti
         if spec["reg_cfg"].get("dynamic_bounds_from_grid"):
             continue
         lcfg = spec["lcfg"]
-        ticks = tuple(_resolve_cbar_ticks(lcfg, settings.colortables))
+        ck = (lcfg.get("model_colortables") or {}).get(spec["model"], lcfg["colortable"])
+        ticks = tuple(_resolve_cbar_ticks(lcfg, settings.colortables, model=spec["model"]))
         raw_title = lcfg.get("title") or f"{{model_display}} {str(spec.get('layer') or 'layer').replace('_', ' ').upper()}"
         title = raw_title.format(model_display=spec["model_display"])
         under_white = bool(lcfg.get("under_white", False))
-        ck = lcfg["colortable"]
         dedup_key = (spec["model"], spec["region"], ck, title, ticks, under_white)
         if dedup_key in seen:
             continue
