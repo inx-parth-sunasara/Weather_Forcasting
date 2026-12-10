@@ -577,6 +577,7 @@ models:
     - helicity_6h_max
     - significant_tornado
     - supercell_composite
+    - visibility
     sources:
       primary:
         type: noaa_nomads

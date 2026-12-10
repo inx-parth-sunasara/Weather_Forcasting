@@ -1136,9 +1136,9 @@ models:
     source_variable: VIS
     source_level: surface
     units: mi
-    needs_pivotal_colorbar: 'yes'
-    status: planned
-    reason: VIS present in 2dfld; needs visibility layer config
+    needs_pivotal_colorbar: 'no'
+    status: built
+    reason: VIS present in 2dfld; wired to visibility (rrfs_visibility_mi, m to mi)
   - name: MSLP
     category: direct
     source_variable: MSLET

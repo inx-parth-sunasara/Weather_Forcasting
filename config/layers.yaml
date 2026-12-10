@@ -429,8 +429,6 @@ pipeline_layers:
   precip_total:
     kind: qpf_total
     colortable: qpf_pivotal
-    model_colortables:
-      rrfs: rrfs_qpf_in
     title: '{model_display} TOTAL PRECIPITATION [in]'
     cbar_ticks:
     - 0.01
@@ -489,8 +487,6 @@ pipeline_layers:
   precip_1h:
     kind: qpf_step_1h
     colortable: qpf_pivotal
-    model_colortables:
-      rrfs: rrfs_qpf_in
     title: '{model_display} 1-H PRECIPITATION [in]'
     cbar_ticks:
     - 0.01
@@ -1584,8 +1580,6 @@ pipeline_layers:
       hrrr: 6.0
       rrfs: 6.0
     colortable: qpf_pivotal
-    model_colortables:
-      rrfs: rrfs_qpf_in
     title: '{model_display} TOTAL PRECIPITATION [in] & MSLP [mb]'
     cbar_ticks: [0.01, 0.1, 0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 10.0, 15.0]
     cbar_label: in
@@ -1761,7 +1755,7 @@ pipeline_layers:
     scale: 1.94384
     offset: 0.0
     colortable: tmp_GUST_KT
-    title: '{model_display} 10m MAX WIND GUSTS [kt]'
+    title: '{model_display} 10m HOURLY MAX WIND [kt]'
     cbar_ticks: [4, 12, 20, 30, 46, 60, 72, 90, 135]
     cbar_label: kt
     allow_uniform_f000: true
@@ -1771,7 +1765,7 @@ pipeline_layers:
     level: 3000-0 m above ground
     sparse: true
     under_white: true
-    colortable: rrfs_uh03_max
+    colortable: tmp_HELICITY
     title: '{model_display} 6-H MAX UPDRAFT HELICITY 0-3km [m2/s2]'
     cbar_ticks: [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190]
     cbar_label: m2/s2
@@ -1795,4 +1789,16 @@ pipeline_layers:
     title: '{model_display} SUPERCELL COMPOSITE (SURFACE-BASED)'
     cbar_ticks: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 34, 38, 42, 46]
     cbar_label: SCP
+    status: TEMPORARY_COPY
+  visibility:
+    kind: scalar
+    var: VIS
+    level: surface
+    scale: 0.000621371
+    offset: 0.0
+    colortable: rrfs_visibility_mi
+    title: '{model_display} SURFACE VISIBILITY [mi]'
+    cbar_ticks: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 20, 30, 40, 50]
+    cbar_label: mi
+    allow_uniform_f000: true
     status: TEMPORARY_COPY

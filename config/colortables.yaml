@@ -5896,3 +5896,25 @@ colortables:
     vmax: 50
     under: first_colour
     over: '#cb88d8'
+  rrfs_visibility_mi:
+    name: RRFS Surface Visibility (mi)
+    unit: mi
+    stops:
+    - [0, '#3f005c']
+    - [1, '#f4629b']
+    - [2, '#fc3625']
+    - [3, '#fd982f']
+    - [4, '#fffd3f']
+    - [5, '#0a3d26']
+    - [6, '#146436']
+    - [7, '#369750']
+    - [8, '#73c274']
+    - [9, '#b9e192']
+    - [10, '#b5b5b5']
+    - [20, '#d4d4d4']
+    - [30, '#eeeeee']
+    - [40, '#eeeeee']
+    - [50, '#f5f5f5']
+    vmax: 50
+    under: first_colour
+    over: '#f5f5f5'
