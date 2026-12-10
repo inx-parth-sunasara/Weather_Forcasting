@@ -286,6 +286,23 @@ def build_demo_config(
                         "label": sdir_root.name.upper(),
                         "layers": s_entries,
                     }
+            # Also scan legacy flat HAFS directories (e.g. hafsa/<layer>/... = 97s, hafsb/<layer>/... = 96c)
+            flat_l = sorted(p.name for p in mdir.iterdir() if p.is_dir() and p.name in active_set) if mdir.exists() else []
+            if flat_l:
+                ord_flat = [lid for lid in active_order if lid in flat_l]
+                for lid in flat_l:
+                    if lid not in ord_flat:
+                        ord_flat.append(lid)
+                flat_entries = _scan_dir_layers(mdir, ord_flat, model_id)
+                if any(e.get("regions") for e in flat_entries):
+                    flat_id = "97s" if model_id == "hafsa" else "96c"
+                    flat_lbl = "97S (27 Nov sample)" if model_id == "hafsa" else "96C (26 Nov sample)"
+                    storms_map[flat_id] = {
+                        "id": flat_id,
+                        "label": flat_lbl,
+                        "flat": True,
+                        "layers": flat_entries,
+                    }
             if storms_map:
                 first_storm = next(iter(storms_map.values()))
                 is_sample = model_id == "hafsb" and all(
@@ -694,7 +711,10 @@ _DEMO_HTML = """<!DOCTYPE html>
 
   function frameUrl(hour) {
     const prefix = (state.cfg && state.cfg.asset_prefix) ? (state.cfg.asset_prefix + '/') : '';
-    const baseParts = state.storm
+    const mobj = getActiveModelObj();
+    const sobj = (mobj && mobj.storms && state.storm) ? mobj.storms[state.storm] : null;
+    const useStorm = state.storm && !(sobj && sobj.flat);
+    const baseParts = useStorm
       ? [state.model, state.storm, state.layer, state.region]
       : [state.model, state.layer, state.region];
     return prefix + baseParts.join('/') + '/single/' + state.cycle + '/f' + pad3(hour) + '.png';
@@ -922,7 +942,10 @@ _DEMO_HTML = """<!DOCTYPE html>
 
   function mediaUrl(kind, fname) {
     const prefix = (state.cfg && state.cfg.asset_prefix) ? (state.cfg.asset_prefix + '/') : '';
-    const baseParts = state.storm
+    const mobj = getActiveModelObj();
+    const sobj = (mobj && mobj.storms && state.storm) ? mobj.storms[state.storm] : null;
+    const useStorm = state.storm && !(sobj && sobj.flat);
+    const baseParts = useStorm
       ? [state.model, state.storm, state.layer, state.region]
       : [state.model, state.layer, state.region];
     return prefix + baseParts.join('/') + '/' + kind + '/' + state.cycle + '/' + fname;
