@@ -541,3 +541,33 @@ model_layer_overrides:
     reference_file: data/review/pivotal_925th_bar_crop.png
     status: TEMPORARY_COPY
     note: Sampled from user-provided Pivotal Weather RRFS 925mb Temperature (C) colorbar (-40..+40 C)
+  rrfs_wind_10m_kt:
+    source: pivotal
+    reference_file: data/reference/COLOR_WEATHER/RRFS/Screenshot 2026-12-09 at 4.01.10 PM.png
+    status: TEMPORARY_COPY
+    note: Sampled from Pivotal Weather RRFS MSLP (mb) and 10 m AGL Wind (kt) colorbar (10..60 kt)
+  rrfs_qpf_in:
+    source: pivotal
+    reference_file: data/reference/COLOR_WEATHER/RRFS/Screenshot 2026-12-09 at 4.02.26 PM.png
+    status: TEMPORARY_COPY
+    note: Sampled from Pivotal Weather RRFS Total QPF (in) colorbar (0.01..15 in)
+  rrfs_reflectivity_dbz:
+    source: pivotal
+    reference_file: data/reference/COLOR_WEATHER/RRFS/Screenshot 2026-12-09 at 4.04.14 PM.png
+    status: TEMPORARY_COPY
+    note: Sampled from Pivotal Weather RRFS Composite / 1 km AGL Reflectivity (dBZ) colorbar (5..75 dBZ)
+  rrfs_uh03_max:
+    source: pivotal
+    reference_file: data/reference/COLOR_WEATHER/RRFS/Screenshot 2026-12-09 at 4.22.28 PM.png
+    status: TEMPORARY_COPY
+    note: Sampled from Pivotal Weather RRFS 0-3 km AGL Max Updraft Helicity (m2/s2) colorbar (5..200)
+  rrfs_stp:
+    source: pivotal
+    reference_file: data/reference/COLOR_WEATHER/RRFS/Screenshot 2026-12-09 at 4.21.18 PM.png
+    status: TEMPORARY_COPY
+    note: Sampled from Pivotal Weather RRFS Significant Tornado Parameter (Fixed Layer) colorbar (0.25..9.75)
+  rrfs_scp:
+    source: pivotal
+    reference_file: data/reference/COLOR_WEATHER/RRFS/Screenshot 2026-12-09 at 4.21.01 PM.png
+    status: TEMPORARY_COPY
+    note: Sampled from Pivotal Weather RRFS Supercell Composite (Surface-Based) colorbar (0.5..50)
