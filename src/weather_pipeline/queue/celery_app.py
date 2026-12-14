@@ -24,6 +24,11 @@ celery_app.conf.update(
         Queue("loop"),
     ),
     task_default_queue="render",
+    task_default_priority=5,
+    broker_transport_options={
+        "priority_steps": [0, 3, 6, 9],
+        "queue_order_strategy": "priority",
+    },
     worker_concurrency=max(1, int(os.environ.get("CELERY_CONCURRENCY") or os.cpu_count() or 2)),
     worker_prefetch_multiplier=1,
     task_acks_late=True,
