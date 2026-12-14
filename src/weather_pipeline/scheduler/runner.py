@@ -16,6 +16,8 @@ from ..pipeline.latest_runner import run_latest
 from ..sources.aws_s3 import AWSS3Source
 from ..sources.hafs_adapter import HAFSAdapter
 from ..sources.noaa_nomads import NOAANOMADSSource
+from ..queue.job_queue import model_queue_priority
+from .events import append_event, resolve_events_path
 from .state import JsonLineLogger, SchedulerStateStore, write_heartbeat
 
 
@@ -642,6 +644,16 @@ class SchedulerRunner:
                 active_cycles[(model, cyc_id)] = (hours, layer_ids)
                 avail_fn = self.idx_checker or self._default_idx_available
                 avail_hours = [h for h in hours if avail_fn(model, cyc_id, h)]
+                if avail_hours and not dry_run:
+                    append_event(
+                        resolve_events_path(self.project_root, self.settings_cfg),
+                        "data_available",
+                        model=model,
+                        cycle=cyc_id,
+                        now_dt=now_dt,
+                        available_hours_count=len(avail_hours),
+                        max_hour=max(avail_hours),
+                    )
                 for lid in layer_ids:
                     l_hrs = _filter_layer_hours(mcfg, lid, hours)
                     l_avail = [h for h in l_hrs if h in avail_hours]
@@ -672,6 +684,9 @@ class SchedulerRunner:
                         )
 
         # Stale backlog replacement: if a newer cycle of a model has available hours, supersede older incomplete cycles
+        # unless the older cycle is actively progressing (e.g. HRRR f048 mid-run).
+        supersede_stale_min = float((self.settings_cfg.get("scheduler") or {}).get("supersede_stale_minutes", 60.0))
+        superseded_pairs: List[Tuple[str, str]] = []
         for model in target_models:
             if model in ("hafsa", "hafsb"):
                 continue
@@ -687,7 +702,15 @@ class SchedulerRunner:
                 )
                 if newest_has_pending:
                     for stale_cid in model_cycles[1:]:
-                        stale_hrs, stale_lids = active_cycles.pop((model, stale_cid))
+                        stale_hrs, stale_lids = active_cycles[(model, stale_cid)]
+                        max_hr = max(stale_hrs) if stale_hrs else 0
+                        eff_stale_min = max(supersede_stale_min, 120.0) if max_hr > 18 else supersede_stale_min
+                        if self.state_store.is_cycle_actively_progressing(
+                            model, stale_cid, now_dt=now_dt, stale_minutes=eff_stale_min
+                        ):
+                            summary["models"][model]["cycles"][stale_cid] = "active_progress_kept"
+                            continue
+                        active_cycles.pop((model, stale_cid))
                         for lid in stale_lids:
                             layer_pending.pop((model, stale_cid, lid), None)
                             layer_hours.pop((model, stale_cid, lid), None)
@@ -700,7 +723,9 @@ class SchedulerRunner:
                                         attempts=int(ent["attempts"]), now_dt=now_dt,
                                         last_error=f"superseded_by_{newest_cid}",
                                     )
+                        self.state_store.mark_cycle_superseded(model, stale_cid, newest_cid, now_dt=now_dt)
                         self.state_store.mark_cycle_complete(model, stale_cid, now_dt=now_dt)
+                        superseded_pairs.append((model, stale_cid))
                         if model in jobs_by_model:
                             jobs_by_model[model] = [j for j in jobs_by_model[model] if j.cycle != stale_cid]
                         summary["models"][model]["cycles"][stale_cid] = f"superseded_by_{newest_cid}"
@@ -724,6 +749,10 @@ class SchedulerRunner:
             import redis as _redis_mod
 
             redis_conn = _redis_mod.Redis.from_url(redis_url)
+
+        if redis_conn is not None and superseded_pairs:
+            for sup_model, sup_cid in superseded_pairs:
+                redis_conn.set(f"superseded:{sup_model}:{sup_cid}", "1", ex=86400)
 
         loop_meta_by_layer: Dict[Tuple[str, str, str], Dict[str, Any]] = {}
         for (model, cyc_id, lid), pend_cnt in layer_pending.items():
@@ -810,6 +839,7 @@ class SchedulerRunner:
                         profile=profile,
                         mode=mode,
                         queue_name="download",
+                        priority=model_queue_priority(mk),
                     ),
                     execute_download_hour_job,
                     str(self.project_root),
@@ -836,6 +866,7 @@ class SchedulerRunner:
                         profile=profile,
                         mode=mode,
                         queue_name="render",
+                        priority=model_queue_priority(mk),
                     ),
                     execute_hour_batch_job,
                     str(self.project_root),

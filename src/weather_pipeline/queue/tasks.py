@@ -6,8 +6,12 @@ import json
 import logging
 import os
 import threading
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+
+from ..scheduler.events import append_event, resolve_events_path
+from .job_queue import model_queue_priority
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +41,45 @@ def _resolve_model_path(model: str, expected_spec: Optional[Dict[str, Any]] = No
     if expected_spec and expected_spec.get("model_path"):
         return str(expected_spec["model_path"])
     return model
+
+
+def _is_cycle_superseded(
+    project_root_str: str,
+    model: str,
+    cycle: str,
+    redis_url: Optional[str] = None,
+) -> bool:
+    """Return True if (model, cycle) has been marked superseded in Redis or scheduler_state.json."""
+    url = str(redis_url or os.environ.get("CELERY_BROKER_URL") or os.environ.get("REDIS_URL") or "").strip()
+    if url:
+        try:
+            import redis
+
+            conn = redis.Redis.from_url(url)
+            if conn.get(f"superseded:{model}:{cycle}"):
+                return True
+        except Exception:
+            pass
+    try:
+        from ..core.config import get_runtime_env_config, load_yaml
+        from ..scheduler.state import SchedulerStateStore
+
+        project_root = Path(project_root_str)
+        settings_cfg = load_yaml(project_root / "config" / "settings.yaml")
+        env_cfg = get_runtime_env_config(settings_cfg, project_root=project_root)
+        st = SchedulerStateStore(env_cfg.state_dir / "scheduler_state.json")
+        if st.is_cycle_superseded(model, cycle):
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def _safe_emit_event(project_root: Path, event: str, **kwargs: Any) -> None:
+    try:
+        append_event(resolve_events_path(project_root), event, **kwargs)
+    except Exception:
+        pass
 
 
 def _record_cycle_failure(finalize_meta: Optional[Dict[str, Any]], label: str) -> None:
@@ -75,6 +118,8 @@ def _tick_cycle_finalize(
     """Atomically decrement cycle finalize counter (idempotent per task_token); dispatch finalize once when rem <= 0."""
     if not finalize_meta or decrement <= 0:
         return None
+    if _is_cycle_superseded(project_root_str, model, cycle, redis_url=finalize_meta.get("redis_url")):
+        return None
     counter_key = str(finalize_meta.get("counter_key") or "")
     expected_spec = dict(finalize_meta.get("expected_spec") or {})
     if not counter_key:
@@ -104,6 +149,7 @@ def _tick_cycle_finalize(
             res = task_execute_finalize_cycle_job.apply_async(
                 args=(project_root_str, model, cycle, expected_spec, profile, mode),
                 queue="loop",
+                priority=model_queue_priority(model),
             )
             return str(res.id)
         import rq
@@ -181,6 +227,7 @@ def _dispatch_immediate_loop(
             res = task_execute_loop_job.apply_async(
                 args=(project_root_str, model, cycle, layer, hours, profile, mode, finalize_meta),
                 queue="loop",
+                priority=model_queue_priority(model),
             )
             return str(res.id)
         import rq
@@ -255,6 +302,11 @@ def execute_download_hour_job(
     from ..sources.noaa_nomads import NOAANOMADSSource
 
     project_root = Path(project_root_str)
+    if _is_cycle_superseded(project_root_str, model, cycle):
+        return {"status": "SUPERSEDED", "model": model, "cycle": cycle, "hour": int(hour)}
+
+    _t0 = time.monotonic()
+    _safe_emit_event(project_root, "job_start", job_type="download", model=model, cycle=cycle, hour=int(hour))
     settings_cfg = load_yaml(project_root / "config" / "settings.yaml")
     env_cfg = get_runtime_env_config(settings_cfg, project_root=project_root)
     settings = load_config(project_root / "config")
@@ -268,6 +320,10 @@ def execute_download_hour_job(
     import shutil
     free_gb = shutil.disk_usage(env_cfg.scratch_dir).free / (1024 ** 3)
     if free_gb < env_cfg.min_free_disk_gb:
+        _safe_emit_event(
+            project_root, "failure", job_type="download", model=model, cycle=cycle, hour=int(hour),
+            error=f"PAUSED_LOW_DISK free={free_gb:.2f}GB min={env_cfg.min_free_disk_gb}GB",
+        )
         return {"status": "PAUSED_LOW_DISK", "free_gb": round(free_gb, 2), "min_gb": env_cfg.min_free_disk_gb}
 
     src_prim_cfg = mcfg["sources"]["primary"]
@@ -306,16 +362,30 @@ def execute_download_hour_job(
                     q_by_h.setdefault(target_h, {})[key] = q
 
     downloaded_files: List[str] = []
-    for hr, qd in sorted(q_by_h.items()):
-        p = dm.download_hour_subset(
-            model=base_model,
-            model_cfg=mcfg,
-            date_str=date_str,
-            cycle=cyc_str,
-            forecast_hour=int(hr),
-            queries=list(qd.values()),
+    try:
+        for hr, qd in sorted(q_by_h.items()):
+            p = dm.download_hour_subset(
+                model=base_model,
+                model_cfg=mcfg,
+                date_str=date_str,
+                cycle=cyc_str,
+                forecast_hour=int(hr),
+                queries=list(qd.values()),
+            )
+            downloaded_files.append(str(p))
+    except Exception as exc:
+        _safe_emit_event(
+            project_root, "failure", job_type="download", model=model, cycle=cycle, hour=int(hour),
+            error=str(exc),
         )
-        downloaded_files.append(str(p))
+        raise
+    dl_s = time.monotonic() - _t0
+    raw_bytes = sum(Path(fp).stat().st_size for fp in downloaded_files if Path(fp).is_file())
+    _safe_emit_event(
+        project_root, "job_end", job_type="download", model=model, cycle=cycle, hour=int(hour),
+        status="DOWNLOADED", duration_s=round(dl_s, 3), download_s=round(dl_s, 3),
+        raw_mb=round(raw_bytes / (1024 * 1024), 4),
+    )
     return {"status": "DOWNLOADED", "model": model, "cycle": cycle, "hour": int(hour), "files": downloaded_files}
 
 
@@ -336,6 +406,11 @@ def execute_hour_batch_job(
     from ..pipeline.latest_runner import run_latest
 
     project_root = Path(project_root_str)
+    if _is_cycle_superseded(project_root_str, model, cycle, redis_url=(finalize_meta or {}).get("redis_url")):
+        return {"status": "SUPERSEDED", "model": model, "cycle": cycle, "hour": int(hour), "results": []}
+
+    _t0 = time.monotonic()
+    _safe_emit_event(project_root, "job_start", job_type="batch", model=model, cycle=cycle, hour=int(hour))
     base_model = model.split("/")[0]
     storm_id = model.split("/", 1)[1] if "/" in model else None
     try:
@@ -363,16 +438,29 @@ def execute_hour_batch_job(
         region = models_cfg.get(base_model, {}).get("default_region", "CONUS_mercator")
         model_path = _resolve_model_path(model, (finalize_meta or {}).get("expected_spec"))
 
+        png_count = 0
+        png_bytes = 0
+        dl_s = sum(float(r.get("dl_s") or 0.0) for r in res_list if isinstance(r, dict))
+        decode_s = sum(float(r.get("extract_s") or r.get("decode_s") or 0.0) for r in res_list if isinstance(r, dict))
+        draw_s = sum(float(r.get("render_s") or r.get("ren_s") or 0.0) for r in res_list if isinstance(r, dict))
+
         for lid in layers:
             rinfo = by_layer.get(lid, {})
             rst = str(rinfo.get("status") or "")
             if rst in ("FAILED", "QC_FAILED", "PAUSED_LOW_DISK"):
                 _record_cycle_failure(finalize_meta, f"{lid}:f{int(hour):03d}:{rst}")
-            elif mode == "full" and s3_backend is not None:
+                _safe_emit_event(
+                    project_root, "failure", job_type="batch", model=model, cycle=cycle,
+                    hour=int(hour), layer=lid, error=str(rinfo.get("reason") or rst),
+                )
+            else:
                 rel_png = f"{model_path}/{lid}/{region}/single/{cycle}/f{int(hour):03d}.png"
                 local_png = out_root / rel_png
                 if local_png.exists():
-                    s3_backend.save_artifact(local_png, rel_png, cache_control=s3_backend.cache_control_immutable)
+                    png_count += 1
+                    png_bytes += local_png.stat().st_size
+                    if mode == "full" and s3_backend is not None:
+                        s3_backend.save_artifact(local_png, rel_png, cache_control=s3_backend.cache_control_immutable)
 
             lmeta = (loop_metas_by_layer or {}).get(lid)
             if lmeta:
@@ -387,8 +475,21 @@ def execute_hour_batch_job(
                 project_root_str, model, cycle, finalize_meta, profile, mode,
                 decrement=1, task_token=f"frame:{lid}:{int(hour):03d}",
             )
+        wall_s = time.monotonic() - _t0
+        if decode_s == 0.0 and draw_s == 0.0:
+            draw_s = wall_s
+        _safe_emit_event(
+            project_root, "job_end", job_type="batch", model=model, cycle=cycle, hour=int(hour),
+            status="OK", duration_s=round(wall_s, 3), download_s=round(dl_s, 3),
+            decode_s=round(decode_s, 3), draw_s=round(draw_s, 3),
+            png_count=png_count, png_mb=round(png_bytes / (1024 * 1024), 4),
+        )
         return rep
-    except Exception:
+    except Exception as exc:
+        _safe_emit_event(
+            project_root, "failure", job_type="batch", model=model, cycle=cycle, hour=int(hour),
+            error=str(exc),
+        )
         if is_final_attempt:
             for lid in layers:
                 _record_cycle_failure(finalize_meta, f"{lid}:f{int(hour):03d}:EXCEPTION")
@@ -424,6 +525,11 @@ def execute_frame_job(
     from ..pipeline.latest_runner import run_latest
 
     project_root = Path(project_root_str)
+    if _is_cycle_superseded(project_root_str, model, cycle, redis_url=(finalize_meta or {}).get("redis_url")):
+        return {"status": "SUPERSEDED", "model": model, "cycle": cycle, "hour": int(hour), "layer": layer, "results": []}
+
+    _t0 = time.monotonic()
+    _safe_emit_event(project_root, "job_start", job_type="frame", model=model, cycle=cycle, hour=int(hour), layer=layer)
     base_model = model.split("/")[0]
     storm_id = model.split("/", 1)[1] if "/" in model else None
     try:
@@ -447,17 +553,25 @@ def execute_frame_job(
         res_list = (rep or {}).get("results") if isinstance(rep, dict) else []
         r0 = res_list[0] if res_list else {}
         rst = str(r0.get("status") or "")
+        s3_backend, out_root, _, _ = _get_s3_and_paths(project_root, mode)
+        models_cfg = load_yaml(project_root / "config" / "models.yaml").get("models", {})
+        region = models_cfg.get(base_model, {}).get("default_region", "CONUS_mercator")
+        model_path = _resolve_model_path(model, (finalize_meta or {}).get("expected_spec"))
+        rel_png = f"{model_path}/{layer}/{region}/single/{cycle}/f{int(hour):03d}.png"
+        local_png = out_root / rel_png
+        png_count = 0
+        png_bytes = 0
         if rst in ("FAILED", "QC_FAILED", "PAUSED_LOW_DISK"):
             _record_cycle_failure(finalize_meta, f"{layer}:f{int(hour):03d}:{rst}")
-        elif mode == "full":
-            s3_backend, out_root, _, _ = _get_s3_and_paths(project_root, mode)
-            if s3_backend is not None:
-                models_cfg = load_yaml(project_root / "config" / "models.yaml").get("models", {})
-                region = models_cfg.get(base_model, {}).get("default_region", "CONUS_mercator")
-                model_path = _resolve_model_path(model, (finalize_meta or {}).get("expected_spec"))
-                rel_png = f"{model_path}/{layer}/{region}/single/{cycle}/f{int(hour):03d}.png"
-                local_png = out_root / rel_png
-                if local_png.exists():
+            _safe_emit_event(
+                project_root, "failure", job_type="frame", model=model, cycle=cycle,
+                hour=int(hour), layer=layer, error=str(r0.get("reason") or rst),
+            )
+        else:
+            if local_png.exists():
+                png_count = 1
+                png_bytes = local_png.stat().st_size
+                if mode == "full" and s3_backend is not None:
                     s3_backend.save_artifact(local_png, rel_png, cache_control=s3_backend.cache_control_immutable)
 
         if loop_meta:
@@ -474,8 +588,24 @@ def execute_frame_job(
             project_root_str, model, cycle, finalize_meta, profile, mode,
             decrement=1, task_token=f"frame:{layer}:{int(hour):03d}",
         )
+        wall_s = time.monotonic() - _t0
+        dl_s = float(r0.get("dl_s") or 0.0)
+        decode_s = float(r0.get("extract_s") or r0.get("decode_s") or 0.0)
+        draw_s = float(r0.get("render_s") or r0.get("ren_s") or 0.0)
+        if decode_s == 0.0 and draw_s == 0.0:
+            draw_s = wall_s
+        _safe_emit_event(
+            project_root, "job_end", job_type="frame", model=model, cycle=cycle, hour=int(hour), layer=layer,
+            status=rst or "OK", duration_s=round(wall_s, 3), download_s=round(dl_s, 3),
+            decode_s=round(decode_s, 3), draw_s=round(draw_s, 3),
+            png_count=png_count, png_mb=round(png_bytes / (1024 * 1024), 4),
+        )
         return rep
-    except Exception:
+    except Exception as exc:
+        _safe_emit_event(
+            project_root, "failure", job_type="frame", model=model, cycle=cycle,
+            hour=int(hour), layer=layer, error=str(exc),
+        )
         if is_final_attempt:
             _record_cycle_failure(finalize_meta, f"{layer}:f{int(hour):03d}:EXCEPTION")
             if loop_meta:
@@ -508,6 +638,11 @@ def execute_loop_job(
     from ..pipeline.latest_runner import run_latest
 
     project_root = Path(project_root_str)
+    if _is_cycle_superseded(project_root_str, model, cycle, redis_url=(finalize_meta or {}).get("redis_url")):
+        return {"status": "SUPERSEDED", "model": model, "cycle": cycle, "layer": layer}
+
+    _t0 = time.monotonic()
+    _safe_emit_event(project_root, "job_start", job_type="loop", model=model, cycle=cycle, layer=layer)
     base_model = model.split("/")[0]
     storm_id = model.split("/", 1)[1] if "/" in model else None
     try:
@@ -528,33 +663,46 @@ def execute_loop_job(
             skip_lock=True,
             dry_run=False,
         )
-        if mode == "full":
-            s3_backend, out_root, _, _ = _get_s3_and_paths(project_root, mode)
-            if s3_backend is not None:
-                models_cfg = load_yaml(project_root / "config" / "models.yaml").get("models", {})
-                region = models_cfg.get(base_model, {}).get("default_region", "CONUS_mercator")
-                model_path = _resolve_model_path(model, (finalize_meta or {}).get("expected_spec"))
-                base_rel = f"{model_path}/{layer}/{region}"
-                gdir = out_root / base_rel / "gif" / cycle
-                vdir = out_root / base_rel / "video" / cycle
-                asset_rels = []
-                if gdir.is_dir():
-                    asset_rels.extend(f"{base_rel}/gif/{cycle}/{p.name}" for p in sorted(gdir.glob("*.gif")))
-                if vdir.is_dir():
-                    asset_rels.extend(f"{base_rel}/video/{cycle}/{p.name}" for p in sorted(vdir.glob("*.mp4")))
-                manifest_rel = f"{base_rel}/single/{cycle}/manifest.json"
-                s3_backend.publish_run(
-                    local_output_root=out_root,
-                    asset_rel_paths=asset_rels,
-                    manifest_rel_path=manifest_rel,
-                    pointer_rel_paths=(),
-                )
+        s3_backend, out_root, _, _ = _get_s3_and_paths(project_root, mode)
+        models_cfg = load_yaml(project_root / "config" / "models.yaml").get("models", {})
+        region = models_cfg.get(base_model, {}).get("default_region", "CONUS_mercator")
+        model_path = _resolve_model_path(model, (finalize_meta or {}).get("expected_spec"))
+        base_rel = f"{model_path}/{layer}/{region}"
+        gdir = out_root / base_rel / "gif" / cycle
+        vdir = out_root / base_rel / "video" / cycle
+        gif_files = sorted(gdir.glob("*.gif")) if gdir.is_dir() else []
+        mp4_files = sorted(vdir.glob("*.mp4")) if vdir.is_dir() else []
+        if mode == "full" and s3_backend is not None:
+            asset_rels = [f"{base_rel}/gif/{cycle}/{p.name}" for p in gif_files] + [
+                f"{base_rel}/video/{cycle}/{p.name}" for p in mp4_files
+            ]
+            manifest_rel = f"{base_rel}/single/{cycle}/manifest.json"
+            s3_backend.publish_run(
+                local_output_root=out_root,
+                asset_rel_paths=asset_rels,
+                manifest_rel_path=manifest_rel,
+                pointer_rel_paths=(),
+            )
         _tick_cycle_finalize(
             project_root_str, model, cycle, finalize_meta, profile, mode,
             decrement=1, task_token=f"loop:{layer}",
         )
+        wall_s = time.monotonic() - _t0
+        res_list = (rep or {}).get("results") if isinstance(rep, dict) else []
+        enc_s = sum(float(r.get("gif_s") or 0.0) for r in res_list if isinstance(r, dict)) or wall_s
+        gif_bytes = sum(p.stat().st_size for p in gif_files if p.is_file())
+        mp4_bytes = sum(p.stat().st_size for p in mp4_files if p.is_file())
+        _safe_emit_event(
+            project_root, "job_end", job_type="loop", model=model, cycle=cycle, layer=layer,
+            status="OK", duration_s=round(wall_s, 3), encode_s=round(enc_s, 3),
+            gif_count=len(gif_files), gif_mb=round(gif_bytes / (1024 * 1024), 4),
+            mp4_count=len(mp4_files), mp4_mb=round(mp4_bytes / (1024 * 1024), 4),
+        )
         return rep
-    except Exception:
+    except Exception as exc:
+        _safe_emit_event(
+            project_root, "failure", job_type="loop", model=model, cycle=cycle, layer=layer, error=str(exc)
+        )
         if is_final_attempt:
             _record_cycle_failure(finalize_meta, f"{layer}:loop:EXCEPTION")
             _tick_cycle_finalize(
@@ -603,6 +751,10 @@ def execute_finalize_cycle_job(
     from ..storage.local_storage import LocalStorageBackend
 
     project_root = Path(project_root_str)
+    if _is_cycle_superseded(project_root_str, model, cycle):
+        return {"status": "SUPERSEDED", "model": model, "cycle": cycle, "finalized": False}
+    _t0_fin = time.monotonic()
+    _safe_emit_event(project_root, "job_start", job_type="finalize", model=model, cycle=cycle)
     s3_backend, out_root, raw_root, settings_cfg = _get_s3_and_paths(project_root, mode)
     env_cfg = get_runtime_env_config(settings_cfg, project_root=project_root)
     models_cfg = load_yaml(project_root / "config" / "models.yaml").get("models", {})
@@ -842,5 +994,14 @@ def execute_finalize_cycle_job(
         "objects_verified": len(all_asset_rels) + len(manifest_rels),
         "latest_advanced": any_advanced,
     }
+    _safe_emit_event(
+        project_root,
+        "job_end",
+        job_type="finalize",
+        model=model,
+        cycle=cycle,
+        status=res["status"],
+        duration_s=round(time.monotonic() - _t0_fin, 3),
+    )
     _notify_finalize_done(model_path, cycle, res)
     return res

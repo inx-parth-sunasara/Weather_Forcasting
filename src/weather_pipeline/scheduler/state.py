@@ -54,7 +54,7 @@ class SchedulerStateStore:
 
     def __init__(self, state_path: Path) -> None:
         self.state_path = Path(state_path)
-        self.data: Dict[str, Any] = {"models": {}, "model_status": {}, "complete_cycles": {}}
+        self.data: Dict[str, Any] = {"models": {}, "model_status": {}, "complete_cycles": {}, "superseded_cycles": {}}
         self.load()
 
     def load(self) -> None:
@@ -66,6 +66,7 @@ class SchedulerStateStore:
                         "models": loaded.get("models", {}),
                         "model_status": loaded.get("model_status", {}),
                         "complete_cycles": loaded.get("complete_cycles", {}),
+                        "superseded_cycles": loaded.get("superseded_cycles", {}),
                     }
             except Exception:
                 pass
@@ -127,6 +128,58 @@ class SchedulerStateStore:
         self.data.setdefault("complete_cycles", {})[f"{model}:{cycle}"] = {
             "completed_at": utc_now_iso(now_dt)
         }
+
+    def mark_cycle_superseded(self, model: str, cycle: str, superseded_by: str, now_dt: Optional[datetime] = None) -> None:
+        self.data.setdefault("superseded_cycles", {})[f"{model}:{cycle}"] = {
+            "superseded_by": str(superseded_by),
+            "superseded_at": utc_now_iso(now_dt),
+        }
+
+    def is_cycle_superseded(self, model: str, cycle: str) -> bool:
+        return bool(self.data.setdefault("superseded_cycles", {}).get(f"{model}:{cycle}", False))
+
+    def is_cycle_actively_progressing(
+        self,
+        model: str,
+        cycle: str,
+        now_dt: Optional[datetime] = None,
+        stale_minutes: float = 60.0,
+    ) -> bool:
+        """Return True if a cycle has published/attempted work and updated recently."""
+        hours_map = (self.data.get("models") or {}).get(model, {}).get(cycle, {})
+        if not isinstance(hours_map, dict) or not hours_map:
+            return False
+        has_progress = False
+        latest_dt: Optional[datetime] = None
+        for lmap in hours_map.values():
+            if not isinstance(lmap, dict):
+                continue
+            for ent in lmap.values():
+                if not isinstance(ent, dict):
+                    continue
+                st = str(ent.get("status") or "")
+                attempts = int(ent.get("attempts") or 0)
+                if st == "published" or attempts > 0:
+                    has_progress = True
+                upd = ent.get("updated_at")
+                if upd:
+                    try:
+                        dt = datetime.fromisoformat(str(upd).replace("Z", "+00:00"))
+                        if dt.tzinfo is None:
+                            dt = dt.replace(tzinfo=timezone.utc)
+                        if latest_dt is None or dt > latest_dt:
+                            latest_dt = dt
+                    except Exception:
+                        pass
+        if not has_progress:
+            return False
+        if latest_dt is None:
+            return True
+        ref_now = now_dt or datetime.now(timezone.utc)
+        if ref_now.tzinfo is None:
+            ref_now = ref_now.replace(tzinfo=timezone.utc)
+        age_min = (ref_now - latest_dt).total_seconds() / 60.0
+        return age_min <= float(stale_minutes)
 
 
 def write_heartbeat(heartbeat_path: Path, now_dt: Optional[datetime] = None) -> Path:

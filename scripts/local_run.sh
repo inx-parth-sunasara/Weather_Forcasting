@@ -242,12 +242,43 @@ if disk_log.exists():
         if m:
             max_data_kb = max(max_data_kb, int(m.group(1)))
     print(f"Peak ./data disk usage: {max_data_kb / 1024.0:.1f} MiB")
+
+# 3. Append-only events.jsonl summary + worker kill / task retry counts from logs
+import sys as _sys
+if str(root / "src") not in _sys.path:
+    _sys.path.insert(0, str(root / "src"))
+from weather_pipeline.scheduler.events import format_events_report, summarize_events_and_logs
+
+reports_dir = out_root / "reports"
+events_path = reports_dir / "events.jsonl"
+log_files = sorted(reports_dir.glob("*.log")) + sorted((root / "logs").glob("*.log"))
+# Also include live docker compose logs if containers are present
+live_log = reports_dir / "_live_compose_snapshot.log"
+try:
+    raw_logs = subprocess.check_output(
+        ["docker", "compose", "-f", "$COMPOSE_FILE", "logs", "--no-color"],
+        text=True, stderr=subprocess.STDOUT, timeout=15,
+    )
+    live_log.write_text(raw_logs, encoding="utf-8")
+    log_files.append(live_log)
+except Exception:
+    pass
+ev_summary = summarize_events_and_logs(events_path, log_files)
+print(format_events_report(ev_summary))
+if live_log.exists():
+    live_log.unlink(missing_ok=True)
 print("==========================================================")
 PY
     echo "[local_run] Saved report to $OUT_TXT"
     ;;
 
   stop)
+    echo "[local_run] Saving full service logs to $REPORTS_DIR..."
+    mkdir -p "$REPORTS_DIR"
+    TS_TAG=$(date -u +"%Y%m%d_%H%M%SZ")
+    SERVICE_LOG="$REPORTS_DIR/service_logs_${TS_TAG}.log"
+    _dc logs --no-color > "$SERVICE_LOG" 2>&1 || true
+    echo "[local_run] Saved service logs to $SERVICE_LOG"
     echo "[local_run] Stopping services (never down -v, never deleting data)..."
     _stop_samplers
     _dc stop
