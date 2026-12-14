@@ -142,12 +142,100 @@ def write_model_runs_index(
     os.replace(tmp, out_path)
 
     if s3_backend is not None:
-        s3_backend.save_artifact(
-            out_path,
-            f"{model}/runs_index.json",
-            cache_control=s3_backend.cache_control_pointer,
+        keep_n = int(os.environ.get("S3_KEEP_RUNS") or model_cfg.get("keep_runs", 12))
+        manage_s3_runs_index(
+            s3_backend=s3_backend,
+            model_path=model,
+            keep_runs=keep_n,
+            new_runs=runs_list,
+            latest_run_id=latest_complete,
+            now_dt=now_dt,
         )
     return out_path
+
+
+def manage_s3_runs_index(
+    s3_backend: Any,
+    model_path: str,
+    keep_runs: int = 12,
+    new_runs: Optional[List[Dict[str, Any]]] = None,
+    latest_run_id: Optional[str] = None,
+    now_dt: Optional[datetime] = None,
+) -> Dict[str, Any]:
+    """Maintain <model_path>/runs_index.json on S3 with newest `keep_runs` complete runs.
+
+    - Always preserves `latest_run_id` (the run referenced by latest.json).
+    - Counts runs (not days), sorted newest first.
+    - When s3_backend.expire_mode == 'tag', tags all objects of older dropped runs
+      with expired=true (never deletes published runs from S3).
+    - When s3_backend.expire_mode == 'none', only drops older runs from runs_index.json.
+    """
+    keep_n = max(1, int(keep_runs))
+    existing = s3_backend.get_json(f"{model_path}/runs_index.json") or {}
+    by_cycle: Dict[str, Dict[str, Any]] = {}
+    for entry in existing.get("runs", []) or []:
+        cid = str(entry.get("cycle") or "").strip()
+        if cid:
+            by_cycle[cid] = dict(entry)
+    for entry in new_runs or []:
+        cid = str(entry.get("cycle") or "").strip()
+        if cid and entry.get("status") == "complete":
+            by_cycle[cid] = dict(entry)
+        elif cid and cid not in by_cycle and entry.get("status") != "archived":
+            by_cycle[cid] = dict(entry)
+
+    protected_latest = latest_run_id or existing.get("latest_complete")
+    complete_cycles = sorted(
+        [cid for cid, rec in by_cycle.items() if rec.get("status") == "complete"],
+        reverse=True,
+    )
+    kept_cycles = complete_cycles[:keep_n]
+    if protected_latest and protected_latest in by_cycle and protected_latest not in kept_cycles:
+        if len(kept_cycles) >= keep_n:
+            kept_cycles = kept_cycles[: keep_n - 1] + [protected_latest]
+        else:
+            kept_cycles.append(protected_latest)
+        kept_cycles = sorted(set(kept_cycles), reverse=True)
+
+    kept_set = set(kept_cycles)
+    dropped_cycles = [
+        cid for cid in sorted(by_cycle.keys(), reverse=True)
+        if cid not in kept_set and cid != protected_latest
+    ]
+
+    if dropped_cycles and getattr(s3_backend, "expire_mode", "none") == "tag":
+        all_keys = s3_backend.list_keys(model_path)
+        dropped_set = set(dropped_cycles)
+        keys_to_tag: List[str] = []
+        for k in all_keys:
+            parts = k.split("/")
+            if any(p in dropped_set for p in parts):
+                keys_to_tag.append(k)
+        if keys_to_tag:
+            s3_backend.tag_objects_expired(keys_to_tag, tag_key="expired", tag_value="true")
+
+    if not protected_latest and kept_cycles:
+        protected_latest = kept_cycles[0]
+
+    payload: Dict[str, Any] = {
+        "model": model_path,
+        "latest_complete": protected_latest,
+        "keep_runs": keep_n,
+        "updated_at": utc_now_iso(now_dt),
+        "runs": [by_cycle[cid] for cid in kept_cycles],
+    }
+    s3_backend.put_json(
+        f"{model_path}/runs_index.json",
+        payload,
+        cache_control=s3_backend.cache_control_pointer,
+    )
+    return {
+        "model": model_path,
+        "kept": kept_cycles,
+        "dropped": dropped_cycles,
+        "protected_latest": protected_latest,
+        "expire_mode": getattr(s3_backend, "expire_mode", "none"),
+    }
 
 
 class ArchiveManager:

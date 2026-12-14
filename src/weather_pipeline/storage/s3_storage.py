@@ -278,6 +278,40 @@ class S3StorageBackend(BaseStorageBackend):
         except Exception as exc:
             raise StorageError(f"Failed uploading JSON to s3://{self.bucket_name}/{key}: {exc}") from exc
 
+    def list_keys(self, relative_prefix: str = "") -> List[str]:
+        """List all object keys under build_key(relative_prefix) using list_objects_v2."""
+        client = self._get_client()
+        pfx = self.build_key(relative_prefix)
+        if pfx and not pfx.endswith("/"):
+            pfx = pfx + "/"
+        keys: List[str] = []
+        token: Optional[str] = None
+        while True:
+            kwargs: Dict[str, Any] = {"Bucket": self.bucket_name, "Prefix": pfx}
+            if token:
+                kwargs["ContinuationToken"] = token
+            resp = client.list_objects_v2(**kwargs)
+            for item in resp.get("Contents", []) or []:
+                if "Key" in item:
+                    keys.append(str(item["Key"]))
+            if not resp.get("IsTruncated"):
+                break
+            token = resp.get("NextContinuationToken")
+        return keys
+
+    def tag_objects_expired(self, keys: Sequence[str], tag_key: str = "expired", tag_value: str = "true") -> int:
+        """Tag S3 objects with expired=true (used when S3_EXPIRE_MODE=tag; never deletes)."""
+        client = self._get_client()
+        tagged = 0
+        for key in keys:
+            client.put_object_tagging(
+                Bucket=self.bucket_name,
+                Key=key,
+                Tagging={"TagSet": [{"Key": tag_key, "Value": tag_value}]},
+            )
+            tagged += 1
+        return tagged
+
     def stage_raw_files(
         self,
         raw_files: Sequence[Path],

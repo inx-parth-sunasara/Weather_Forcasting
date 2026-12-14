@@ -1,6 +1,19 @@
 {
   "Rules": [
     {
+      "ID": "expire-tagged-old-runs",
+      "Status": "Enabled",
+      "Filter": {
+        "Tag": {
+          "Key": "expired",
+          "Value": "true"
+        }
+      },
+      "Expiration": {
+        "Days": 1
+      }
+    },
+    {
       "ID": "archive-tiering-no-expiry",
       "Status": "Enabled",
       "Filter": { "Prefix": "archive/" },

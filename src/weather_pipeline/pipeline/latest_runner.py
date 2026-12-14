@@ -2508,6 +2508,19 @@ def run_latest(
                     r["status"] in ("UPDATED", "KEPT_NEWER", "SKIPPED (already passed)")
                     for r in ctx_res
                 ):
+                    from ..storage.archive import manage_s3_runs_index
+                    keep_n = int(os.environ.get("S3_KEEP_RUNS") or settings.models.get(ctx_model, {}).get("keep_runs", 12))
+                    manage_s3_runs_index(
+                        s3_backend=s3_backend,
+                        model_path=ctx["model_path"],
+                        keep_runs=keep_n,
+                        new_runs=[{
+                            "cycle": ctx_run,
+                            "status": "complete",
+                            "layer_count": len(ctx_res),
+                        }],
+                        latest_run_id=ctx_run if any(r["status"] == "UPDATED" for r in ctx_res) else None,
+                    )
                     ArchiveManager.cleanup_verified_s3_cycle_local(
                         output_root=eff_output_root,
                         raw_root=raw_dir,
