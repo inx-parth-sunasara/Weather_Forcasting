@@ -1765,7 +1765,8 @@ def run_latest(
 
     lock_fh = None
     if not skip_lock:
-        lock_path = project_root / "data" / "cache" / ".run_latest.lock"
+        lock_base = Path(os.environ["SCRATCH_DIR"]).expanduser() if os.environ.get("SCRATCH_DIR") else (project_root / "data")
+        lock_path = lock_base / "cache" / ".run_latest.lock"
         lock_path.parent.mkdir(parents=True, exist_ok=True)
         lock_fh = lock_path.open("w")
         try:

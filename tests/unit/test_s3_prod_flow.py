@@ -276,3 +276,64 @@ def test_proof4_thirteen_plus_runs_keeps_12_and_tags_older_protecting_latest() -
             assert tags.get("expired") == "true"
         else:
             assert "expired" not in tags
+
+
+def test_raw_max_age_protects_pending_multihour_cycle(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Multi-hour layer still pending after 3h keeps its raw even when RAW_MAX_AGE_HOURS=2."""
+    import os
+    from datetime import datetime, timezone
+
+    scratch = tmp_path / "scratch"
+    raw_root = scratch / "raw"
+    out_root = scratch / "output"
+    arch_root = scratch / "archive"
+    state_file = scratch / "state" / "scheduler_state.json"
+    for d in (raw_root, out_root, arch_root, state_file.parent):
+        d.mkdir(parents=True, exist_ok=True)
+
+    # Pending multi-hour cycle (20261214_00z) NOT in complete_cycles
+    state_payload = {
+        "models": {
+            "gfs": {
+                "20261214_00z": {
+                    "f000": {"precip_24h": {"status": "done"}},
+                    "f024": {"precip_24h": {"status": "pending"}},
+                },
+                "20261213_18z": {
+                    "f000": {"precip_24h": {"status": "done"}},
+                },
+            }
+        },
+        "complete_cycles": {"gfs": ["20261213_18z"]},
+    }
+    state_file.write_text(json.dumps(state_payload), encoding="utf-8")
+
+    pending_raw = raw_root / "gfs" / "20261214" / "00" / "gfs.t00z.pgrb2.0p25.f000.grib2"
+    pending_raw.parent.mkdir(parents=True)
+    pending_raw.write_bytes(b"PENDING_RAW")
+
+    finished_raw = raw_root / "gfs" / "20261213" / "18" / "gfs.t18z.pgrb2.0p25.f000.grib2"
+    finished_raw.parent.mkdir(parents=True)
+    finished_raw.write_bytes(b"FINISHED_RAW")
+
+    # Age both files by 3.5 hours (> RAW_MAX_AGE_HOURS=2)
+    now_dt = datetime(2026, 12, 14, 4, 0, 0, tzinfo=timezone.utc)
+    old_ts = now_dt.timestamp() - 3.5 * 3600.0
+    os.utime(pending_raw, (old_ts, old_ts))
+    os.utime(finished_raw, (old_ts, old_ts))
+
+    monkeypatch.setenv("RAW_MAX_AGE_HOURS", "2")
+    report = ArchiveManager.cleanup_and_archive(
+        output_root=out_root,
+        raw_root=raw_root,
+        archive_root=arch_root,
+        models_cfg={"gfs": {"keep_runs": 12}},
+        settings_cfg={},
+        dry_run=False,
+        now_dt=now_dt,
+        state_file=state_file,
+    )
+    assert pending_raw.exists(), "Pending multi-hour cycle raw file must NOT be deleted by age"
+    assert not finished_raw.exists(), "Finished cycle raw file older than RAW_MAX_AGE_HOURS should be deleted"
+    assert str(finished_raw) in report["raw_deleted"]
+    assert str(pending_raw) not in report["raw_deleted"]

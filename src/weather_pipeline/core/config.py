@@ -83,7 +83,7 @@ def get_runtime_env_config(
     if raw_age_env is not None and raw_age_env.strip() != "":
         raw_max_age_hours = max(0.0, float(raw_age_env))
     else:
-        raw_max_age_hours = max(0.0, float(ret_cfg.get("raw_grib_keep_hours", 2)))
+        raw_max_age_hours = max(0.0, float(ret_cfg.get("raw_grib_keep_hours", 48)))
 
     min_free_disk_gb = max(0.0, float(os.environ.get("MIN_FREE_DISK_GB") or st.get("min_free_disk_gb", 5.0)))
 

@@ -131,24 +131,61 @@ def test_terrain_filter_config_and_threshold() -> None:
 
 
 def test_edge_marker_drawn_gfs_mslp() -> None:
-    p = REPO_ROOT / "data" / "review" / "gfs" / "mslp_contour" / "CONUS_mercator" / "single" / "20261130_06z" / "f024.png"
-    if not p.exists():
-        pytest.skip("GFS MSLP verify frame not present")
-    arr = np.array(Image.open(p).convert("RGB"))
-    # L 979.5 at (49.25, -62.0) maps near (1971, 372)
-    patch = arr[332:412, 1931:2011]
-    red = (patch[:, :, 0] > 200) & (patch[:, :, 1] < 80) & (patch[:, :, 2] < 80)
-    assert int(np.sum(red)) >= 100
+    from weather_pipeline.visualization.contour_overlay import ContourOverlay
+
+    reg_cfg = yaml.safe_load((REPO_ROOT / "config" / "regions.yaml").read_text())["regions"]["CONUS_mercator"]
+    lats = np.linspace(20.0, 55.0, 45)
+    lons = np.linspace(-130.0, -60.0, 75)
+    lon2d, lat2d = np.meshgrid(lons, lats)
+    # Synthetic MSLP field (Pa) with a deep 979 hPa low near (44N, -76W) inside the CONUS domain
+    mslp_hpa = 1016.0 - 37.0 * np.exp(-(((lat2d - 44.0) ** 2) / 16.0 + ((lon2d + 76.0) ** 2) / 25.0))
+    rgba = ContourOverlay.render_overlay_rgba(
+        region_cfg=reg_cfg,
+        lons=lons,
+        lats=lats,
+        mslp_values=mslp_hpa * 100.0,
+        draw_hl=True,
+        draw_barbs=False,
+    )
+    arr = np.array(rgba)
+    red = (arr[:, :, 0] > 200) & (arr[:, :, 1] < 80) & (arr[:, :, 2] < 80) & (arr[:, :, 3] > 200)
+    assert int(np.sum(red)) >= 50
 
 
-def test_nodata_colour_d9d9d9_on_hrrr_gusts() -> None:
-    p = REPO_ROOT / "data" / "review" / "hrrr" / "gusts_10m" / "CONUS_hrrr" / "single" / "20261130_12z" / "f006.png"
-    if not p.exists():
-        pytest.skip("HRRR gusts verify frame not present")
-    arr = np.array(Image.open(p).convert("RGB"))
-    # Out-of-domain bottom-left corner inside map axes
-    px = arr[int(arr.shape[0] * 0.80), int(arr.shape[1] * 0.08)]
-    assert tuple(int(c) for c in px) == (217, 217, 217)
+def test_nodata_colour_d9d9d9_on_hrrr_gusts(tmp_path: Path) -> None:
+    from weather_pipeline.visualization.fast_renderer import FastTemperatureRenderer
+
+    reg_cfg = dict(yaml.safe_load((REPO_ROOT / "config" / "regions.yaml").read_text())["regions"]["CONUS_hrrr"])
+    reg_cfg["region_id"] = "CONUS_hrrr"
+    colortables = yaml.safe_load((REPO_ROOT / "config" / "colortables.yaml").read_text())["colortables"]
+    branding = yaml.safe_load((REPO_ROOT / "config" / "branding.yaml").read_text())["branding"]
+
+    # Full CONUS_hrrr grid with NaN in the western half -> must render #d9d9d9 (217, 217, 217)
+    lats = np.linspace(21.1, 52.6, 20)
+    lons = np.linspace(-130.0, -60.0, 30)
+    lon2d, lat2d = np.meshgrid(lons, lats)
+    vals = (20.0 + 0.5 * (lat2d - 21.1) + 0.4 * (lon2d + 130.0)).astype(np.float32)
+    vals[:, :15] = np.nan
+    dest = tmp_path / "hrrr_gusts_nodata.png"
+    FastTemperatureRenderer.render_frame(
+        vals_f=vals,
+        lats=lats,
+        lons=lons,
+        subtitle="Test HRRR Gusts OOB",
+        dest_path=dest,
+        region_cfg=reg_cfg,
+        colortables_cfg=colortables,
+        branding_cfg=branding,
+        model_id="hrrr",
+        model_display="HRRR",
+        colortable_key="wind_gust_10m_pivotal",
+        title_text="HRRR 10m Gusts OOB Test",
+    )
+    arr = np.array(Image.open(dest).convert("RGB"))
+    # Out-of-domain land pixels in the western half must be #d9d9d9 (217, 217, 217)
+    patch = arr[int(arr.shape[0] * 0.25) : int(arr.shape[0] * 0.85), int(arr.shape[1] * 0.05) : int(arr.shape[1] * 0.40)]
+    oob_match = (patch[:, :, 0] == 217) & (patch[:, :, 1] == 217) & (patch[:, :, 2] == 217)
+    assert int(np.sum(oob_match)) >= 1000
 
 
 def test_below_ground_pres_mask() -> None:

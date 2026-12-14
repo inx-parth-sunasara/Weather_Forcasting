@@ -117,14 +117,20 @@ class SchedulerRunner:
         self.models_cfg = (yaml.safe_load((self.project_root / "config" / "models.yaml").read_text(encoding="utf-8")) or {}).get("models", {})
         self.sched_cfg = self.settings_cfg.get("scheduler", {})
 
-        state_dir = Path(self.sched_cfg.get("state_dir", "./data/state"))
-        if not state_dir.is_absolute():
-            state_dir = self.project_root / state_dir
+        from ..core.config import get_runtime_env_config
+        env_cfg = get_runtime_env_config(self.settings_cfg, project_root=self.project_root)
+        if os.environ.get("SCRATCH_DIR"):
+            state_dir = env_cfg.scratch_dir / "state"
+            hb_file = state_dir / "heartbeat.json"
+        else:
+            state_dir = Path(self.sched_cfg.get("state_dir", "./data/state"))
+            if not state_dir.is_absolute():
+                state_dir = self.project_root / state_dir
+            hb_file = Path(self.sched_cfg.get("heartbeat_file", "./data/state/heartbeat.json"))
+            if not hb_file.is_absolute():
+                hb_file = self.project_root / hb_file
+        state_dir.mkdir(parents=True, exist_ok=True)
         self.state_store = SchedulerStateStore(state_dir / "scheduler_state.json")
-
-        hb_file = Path(self.sched_cfg.get("heartbeat_file", "./data/state/heartbeat.json"))
-        if not hb_file.is_absolute():
-            hb_file = self.project_root / hb_file
         self.heartbeat_file = hb_file
 
     def _default_idx_available(self, model: str, cycle_id: str, hour: int) -> bool:
@@ -265,10 +271,13 @@ class SchedulerRunner:
         models_doc = yaml.safe_load((self.project_root / "config" / "models.yaml").read_text(encoding="utf-8")) or {}
         retention_cfg = models_doc.get("retention", {})
         if not dry_run and mode == "full":
+            for _d in (out_root, raw_root, arch_root):
+                _d.mkdir(parents=True, exist_ok=True)
             ArchiveManager.cleanup_and_archive(
                 output_root=out_root, raw_root=raw_root, archive_root=arch_root,
                 models_cfg=self.models_cfg, settings_cfg=self.settings_cfg,
                 retention_cfg=retention_cfg, dry_run=False, s3_backend=s3_backend, now_dt=now_dt,
+                state_file=self.state_store.state_path,
             )
 
         summary: Dict[str, Any] = {"ts": now_dt.isoformat(), "models": {}, "pruned": []}
@@ -539,10 +548,13 @@ class SchedulerRunner:
         models_doc = yaml.safe_load((self.project_root / "config" / "models.yaml").read_text(encoding="utf-8")) or {}
         retention_cfg = models_doc.get("retention", {})
         if not dry_run and mode == "full":
+            for _d in (out_root, raw_root, arch_root):
+                _d.mkdir(parents=True, exist_ok=True)
             ArchiveManager.cleanup_and_archive(
                 output_root=out_root, raw_root=raw_root, archive_root=arch_root,
                 models_cfg=self.models_cfg, settings_cfg=self.settings_cfg,
                 retention_cfg=retention_cfg, dry_run=False, s3_backend=s3_backend, now_dt=now_dt,
+                state_file=self.state_store.state_path,
             )
 
         jobs_by_model: Dict[str, List[JobSpec]] = {}

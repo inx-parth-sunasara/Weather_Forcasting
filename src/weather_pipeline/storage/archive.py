@@ -238,6 +238,51 @@ def manage_s3_runs_index(
     }
 
 
+def _load_active_cycles_from_state(state_file: Optional[Path]) -> Set[Tuple[str, str]]:
+    """Return {(model, cycle_id)} for cycles still running or queued in scheduler_state.json."""
+    active: Set[Tuple[str, str]] = set()
+    if state_file is None or not state_file.is_file():
+        return active
+    try:
+        data = json.loads(state_file.read_text(encoding="utf-8"))
+        complete_map = data.get("complete_cycles") or {}
+        for model, mrec in (data.get("models") or {}).items():
+            if not isinstance(mrec, dict):
+                continue
+            comp_raw = complete_map.get(model)
+            completed_set = set(comp_raw.keys() if isinstance(comp_raw, dict) else (comp_raw or []))
+            cycles_dict = mrec.get("cycles") if isinstance(mrec.get("cycles"), dict) else mrec
+            for cid, crec in cycles_dict.items():
+                if cid in completed_set:
+                    continue
+                if isinstance(crec, dict) and crec.get("completed_at"):
+                    continue
+                active.add((str(model), str(cid)))
+    except Exception:
+        pass
+    return active
+
+
+def _raw_path_model_cycle(raw_root: Path, raw_file: Path) -> Optional[Tuple[str, str]]:
+    """Extract (model, YYYYMMDD_HHz) from raw_root/<model>/<YYYYMMDD>/<HH_or_HHz>/..."""
+    try:
+        parts = raw_file.relative_to(raw_root).parts
+    except Exception:
+        return None
+    if len(parts) < 3:
+        return None
+    model = str(parts[0])
+    # Handle both raw_root/<model>/<YYYYMMDD>/<HH>/... and raw_root/hafsa/<storm>/<YYYYMMDD>/<HH>/...
+    for idx in range(1, len(parts) - 1):
+        d_part = parts[idx]
+        h_part = parts[idx + 1]
+        if len(d_part) == 8 and d_part.isdigit():
+            hh_clean = h_part.rstrip("zZ")
+            if hh_clean.isdigit():
+                return model, f"{d_part}_{int(hh_clean):02d}z"
+    return None
+
+
 class ArchiveManager:
     """Archives old cycles with byte/count verification, prunes current set, and cleans raw GRIB cache."""
 
@@ -253,6 +298,8 @@ class ArchiveManager:
         s3_backend: Optional[Any] = None,
         now_dt: Optional[datetime] = None,
         archive_fn: Optional[Any] = None,
+        active_cycles: Optional[Set[Tuple[str, str]]] = None,
+        state_file: Optional[Path] = None,
     ) -> Dict[str, Any]:
         now = now_dt or datetime.now(timezone.utc)
         if now.tzinfo is None:
@@ -440,11 +487,18 @@ class ArchiveManager:
         else:
             keep_raw_h = env_cfg.raw_max_age_hours
         raw_cutoff = now.timestamp() - keep_raw_h * 3600.0
+        protected_active = set(active_cycles or ())
+        default_state = state_file or (raw_root.parent / "state" / "scheduler_state.json")
+        protected_active.update(_load_active_cycles_from_state(default_state))
+
         if raw_root.exists():
             for p in raw_root.rglob("*"):
                 if "hafs_samples" in p.parts:
                     continue
                 if p.is_file() and p.suffix in (".grib2", ".grb2", ".idx") and p.stat().st_mtime < raw_cutoff:
+                    mc = _raw_path_model_cycle(raw_root, p)
+                    if mc is not None and mc in protected_active:
+                        continue
                     report["raw_deleted"].append(str(p))
                     if not dry_run:
                         p.unlink(missing_ok=True)

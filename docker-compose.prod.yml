@@ -43,7 +43,7 @@ x-common-env: &common-env
     PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
     S3_KEEP_RUNS: ${S3_KEEP_RUNS:-12}
     S3_EXPIRE_MODE: ${S3_EXPIRE_MODE:-none}
-    SCRATCH_DIR: /app/data
+    SCRATCH_DIR: /app/scratch
     RAW_MAX_AGE_HOURS: ${RAW_MAX_AGE_HOURS:-2}
     MIN_FREE_DISK_GB: ${MIN_FREE_DISK_GB:-5.0}
     CELERY_CONCURRENCY: ${CELERY_CONCURRENCY:-3}
@@ -80,7 +80,7 @@ services:
       redis:
         condition: service_healthy
     volumes:
-      - ${SCRATCH_DIR:-./data}:/app/data
+      - ${SCRATCH_DIR:-./data}:/app/scratch
       - ./config:/app/config:ro
     entrypoint: ["python", "scripts/run_scheduler.py"]
     command: ["--loop", "--profile", "full", "--mode", "full"]
@@ -103,7 +103,7 @@ services:
       redis:
         condition: service_healthy
     volumes:
-      - ${SCRATCH_DIR:-./data}:/app/data
+      - ${SCRATCH_DIR:-./data}:/app/scratch
       - ./config:/app/config:ro
     entrypoint: ["sh", "-c", "exec celery -A weather_pipeline.queue.celery_app:celery_app worker -Q download -l info --concurrency=2 -n download@%h"]
     healthcheck:
@@ -125,7 +125,7 @@ services:
       redis:
         condition: service_healthy
     volumes:
-      - ${SCRATCH_DIR:-./data}:/app/data
+      - ${SCRATCH_DIR:-./data}:/app/scratch
       - ./config:/app/config:ro
     entrypoint: ["sh", "-c", "exec celery -A weather_pipeline.queue.celery_app:celery_app worker -Q render,loop -l info --concurrency=${CELERY_CONCURRENCY:-3} -n render@%h"]
     healthcheck:

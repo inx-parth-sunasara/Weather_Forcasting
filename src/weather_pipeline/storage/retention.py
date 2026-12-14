@@ -283,12 +283,22 @@ class RetentionManager:
         output_root: Optional[Path] = None,
         keep_hours: float = 48.0,
         dry_run: bool = True,
+        active_cycles: Optional[Set[tuple[str, str]]] = None,
+        state_file: Optional[Path] = None,
     ) -> Dict[str, Any]:
-        """Delete raw GRIB2 cache files after render succeeds or once older than `keep_hours` (default 48h)."""
+        """Delete raw GRIB2 cache files after render succeeds or once older than `keep_hours` (default 48h).
+
+        Raw files belonging to running or queued cycles (`active_cycles` or incomplete entries
+        in `scheduler_state.json`) are never deleted by age.
+        """
+        from .archive import _load_active_cycles_from_state, _raw_path_model_cycle
+
         raw_root = Path(raw_root)
         deleted_files: List[str] = []
         bytes_freed = 0
         cutoff = time.time() - (keep_hours * 3600.0)
+        protected_active = set(active_cycles or ())
+        protected_active.update(_load_active_cycles_from_state(state_file or (raw_root.parent / "state" / "scheduler_state.json")))
 
         # Build set of completed run_ids from output_root manifests
         completed_runs: Set[str] = set()
@@ -323,8 +333,10 @@ class RetentionManager:
 
             is_expired = grib_file.stat().st_mtime < cutoff
             is_rendered = model_run_key in completed_runs
+            mc = _raw_path_model_cycle(raw_root, grib_file)
+            is_active_cycle = mc is not None and mc in protected_active
 
-            if is_expired or is_rendered:
+            if (is_expired and not is_active_cycle) or is_rendered:
                 sz = grib_file.stat().st_size
                 bytes_freed += sz
                 deleted_files.append(str(grib_file))
