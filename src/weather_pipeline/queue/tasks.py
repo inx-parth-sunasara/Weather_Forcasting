@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import threading
@@ -12,12 +13,124 @@ logger = logging.getLogger(__name__)
 
 _LOCAL_LOCK = threading.Lock()
 _LOCAL_COUNTERS: Dict[str, int] = {}
+_LOCAL_FINALIZE_DISPATCHED: set[str] = set()
+_LOCAL_FINALIZE_FAILED: Dict[str, List[str]] = {}
 
 
 def set_local_loop_counter(counter_key: str, count: int) -> None:
     """Initialize an in-memory atomic counter for local/test queues."""
     with _LOCAL_LOCK:
         _LOCAL_COUNTERS[counter_key] = int(count)
+
+
+def set_local_finalize_counter(counter_key: str, count: int) -> None:
+    """Initialize an in-memory atomic cycle-finalize counter for local/test queues."""
+    with _LOCAL_LOCK:
+        _LOCAL_COUNTERS[counter_key] = int(count)
+        _LOCAL_FINALIZE_DISPATCHED.discard(counter_key)
+        _LOCAL_FINALIZE_FAILED.pop(counter_key, None)
+
+
+def _resolve_model_path(model: str, expected_spec: Optional[Dict[str, Any]] = None) -> str:
+    if expected_spec and expected_spec.get("model_path"):
+        return str(expected_spec["model_path"])
+    return model
+
+
+def _record_cycle_failure(finalize_meta: Optional[Dict[str, Any]], label: str) -> None:
+    if not finalize_meta:
+        return
+    counter_key = str(finalize_meta.get("counter_key") or "")
+    if not counter_key:
+        return
+    backend = str(finalize_meta.get("backend") or "local").lower()
+    redis_url = str(finalize_meta.get("redis_url") or os.environ.get("REDIS_URL") or "").strip()
+    if backend in ("redis", "celery") and redis_url:
+        try:
+            import redis
+
+            conn = redis.Redis.from_url(redis_url)
+            fkey = f"{counter_key}:failed"
+            conn.rpush(fkey, label)
+            conn.expire(fkey, 86400)
+            return
+        except Exception:
+            pass
+    with _LOCAL_LOCK:
+        _LOCAL_FINALIZE_FAILED.setdefault(counter_key, []).append(label)
+
+
+def _tick_cycle_finalize(
+    project_root_str: str,
+    model: str,
+    cycle: str,
+    finalize_meta: Optional[Dict[str, Any]],
+    profile: str,
+    mode: str,
+    decrement: int = 1,
+) -> Optional[str]:
+    """Atomically decrement cycle finalize counter; dispatch finalize exactly once when rem <= 0."""
+    if not finalize_meta or decrement <= 0:
+        return None
+    counter_key = str(finalize_meta.get("counter_key") or "")
+    expected_spec = dict(finalize_meta.get("expected_spec") or {})
+    if not counter_key:
+        return None
+    backend = str(finalize_meta.get("backend") or "local").lower()
+    redis_url = str(finalize_meta.get("redis_url") or os.environ.get("REDIS_URL") or "").strip()
+
+    if backend in ("redis", "celery") and redis_url:
+        import redis
+
+        conn = redis.Redis.from_url(redis_url)
+        rem = int(conn.decrby(counter_key, decrement))
+        if rem > 0:
+            return None
+        done_key = f"finalize_dispatched:{counter_key}"
+        if not conn.set(done_key, "1", nx=True, ex=86400):
+            return None
+        if backend == "celery":
+            from .celery_app import task_execute_finalize_cycle_job
+
+            res = task_execute_finalize_cycle_job.apply_async(
+                args=(project_root_str, model, cycle, expected_spec, profile, mode),
+                queue="loop",
+            )
+            return str(res.id)
+        import rq
+        from .job_queue import sanitize_job_id
+
+        q = rq.Queue("loop", connection=conn, default_timeout=int(finalize_meta.get("job_timeout", 900)))
+        job = q.enqueue(
+            execute_finalize_cycle_job,
+            project_root_str,
+            model,
+            cycle,
+            expected_spec,
+            profile,
+            mode,
+            job_id=sanitize_job_id(f"finalize:{counter_key}"),
+        )
+        return str(job.id)
+
+    with _LOCAL_LOCK:
+        if counter_key not in _LOCAL_COUNTERS:
+            return None
+        _LOCAL_COUNTERS[counter_key] -= decrement
+        rem = _LOCAL_COUNTERS[counter_key]
+        if rem > 0 or counter_key in _LOCAL_FINALIZE_DISPATCHED:
+            return None
+        _LOCAL_FINALIZE_DISPATCHED.add(counter_key)
+
+    execute_finalize_cycle_job(
+        project_root_str=project_root_str,
+        model=model,
+        cycle=cycle,
+        expected_spec=expected_spec,
+        profile=profile,
+        mode=mode,
+    )
+    return f"local-finalize-{model}-{cycle}"
 
 
 def _dispatch_immediate_loop(
@@ -28,6 +141,7 @@ def _dispatch_immediate_loop(
     loop_meta: Dict[str, Any],
     profile: str,
     mode: str,
+    finalize_meta: Optional[Dict[str, Any]] = None,
 ) -> Optional[str]:
     """Atomically decrement layer counter and enqueue execute_loop_job when rem == 0."""
     counter_key = str(loop_meta.get("counter_key") or "")
@@ -51,7 +165,7 @@ def _dispatch_immediate_loop(
             from .celery_app import task_execute_loop_job
 
             res = task_execute_loop_job.apply_async(
-                args=(project_root_str, model, cycle, layer, hours, profile, mode),
+                args=(project_root_str, model, cycle, layer, hours, profile, mode, finalize_meta),
                 queue="loop",
             )
             return str(res.id)
@@ -68,6 +182,7 @@ def _dispatch_immediate_loop(
             hours,
             profile,
             mode,
+            finalize_meta,
             job_id=sanitize_job_id(f"loop:{model}:{cycle}:{layer}"),
         )
         return str(job.id)
@@ -78,9 +193,30 @@ def _dispatch_immediate_loop(
         _LOCAL_COUNTERS[counter_key] -= 1
         rem = _LOCAL_COUNTERS[counter_key]
     if rem == 0:
-        execute_loop_job(project_root_str, model, cycle, layer, hours, profile=profile, mode=mode)
+        execute_loop_job(
+            project_root_str,
+            model,
+            cycle,
+            layer,
+            hours,
+            profile=profile,
+            mode=mode,
+            finalize_meta=finalize_meta,
+        )
         return f"local-loop-{model}-{cycle}-{layer}"
     return None
+
+
+def _get_s3_and_paths(project_root: Path, mode: str) -> tuple[Any, Path, Path, Dict[str, Any]]:
+    from ..core.config import get_runtime_env_config, load_yaml
+    from ..storage.s3_storage import build_s3_backend_from_settings
+
+    settings_cfg = load_yaml(project_root / "config" / "settings.yaml")
+    env_cfg = get_runtime_env_config(settings_cfg, project_root=project_root)
+    out_root = project_root / "data" / "review" if mode == "verify" else (env_cfg.scratch_dir / "output")
+    raw_root = env_cfg.scratch_dir / "raw"
+    s3_backend = build_s3_backend_from_settings(settings_cfg) if mode == "full" else None
+    return s3_backend, out_root, raw_root, settings_cfg
 
 
 def execute_frame_job(
@@ -92,33 +228,71 @@ def execute_frame_job(
     profile: str = "full",
     mode: str = "full",
     loop_meta: Optional[Dict[str, Any]] = None,
+    finalize_meta: Optional[Dict[str, Any]] = None,
+    is_final_attempt: bool = True,
 ) -> Dict[str, Any]:
-    """Render a single (model, cycle, hour, layer) frame using shared per-hour GRIB cache."""
+    """Render and upload a single PNG frame only. Never writes pointers or deletes local/raw files."""
+    from ..core.config import load_yaml
     from ..pipeline.latest_runner import run_latest
 
-    rep = run_latest(
-        project_root=Path(project_root_str),
-        models=[model],
-        layers=[layer],
-        mode=mode,
-        profile=profile,
-        hours_override=[int(hour)],
-        cycle_override=cycle,
-        no_gif=True,
-        no_video=True,
-        progressive=True,
-        in_process=True,
-        skip_lock=True,
-        dry_run=False,
-    )
-    if loop_meta:
-        try:
-            loop_id = _dispatch_immediate_loop(project_root_str, model, cycle, layer, loop_meta, profile, mode)
-            if loop_id and isinstance(rep, dict):
-                rep["loop_dispatched"] = loop_id
-        except Exception as exc:
-            logger.warning("Immediate loop dispatch failed for %s %s %s: %s", model, cycle, layer, exc)
-    return rep
+    project_root = Path(project_root_str)
+    try:
+        rep = run_latest(
+            project_root=project_root,
+            models=[model],
+            layers=[layer],
+            mode=mode,
+            profile=profile,
+            hours_override=[int(hour)],
+            cycle_override=cycle,
+            no_gif=True,
+            no_video=True,
+            update_pointers=False,
+            progressive=True,
+            in_process=True,
+            skip_lock=True,
+            dry_run=False,
+        )
+        res_list = (rep or {}).get("results") if isinstance(rep, dict) else []
+        r0 = res_list[0] if res_list else {}
+        rst = str(r0.get("status") or "")
+        if rst in ("FAILED", "QC_FAILED", "PAUSED_LOW_DISK"):
+            _record_cycle_failure(finalize_meta, f"{layer}:f{int(hour):03d}:{rst}")
+        elif mode == "full":
+            s3_backend, out_root, _, _ = _get_s3_and_paths(project_root, mode)
+            if s3_backend is not None:
+                models_cfg = load_yaml(project_root / "config" / "models.yaml").get("models", {})
+                region = models_cfg.get(model, {}).get("default_region", "CONUS_mercator")
+                model_path = _resolve_model_path(model, (finalize_meta or {}).get("expected_spec"))
+                rel_png = f"{model_path}/{layer}/{region}/single/{cycle}/f{int(hour):03d}.png"
+                local_png = out_root / rel_png
+                if local_png.exists():
+                    s3_backend.save_artifact(local_png, rel_png, cache_control=s3_backend.cache_control_immutable)
+
+        if loop_meta:
+            try:
+                loop_id = _dispatch_immediate_loop(
+                    project_root_str, model, cycle, layer, loop_meta, profile, mode, finalize_meta=finalize_meta
+                )
+                if loop_id and isinstance(rep, dict):
+                    rep["loop_dispatched"] = loop_id
+            except Exception as exc:
+                logger.warning("Immediate loop dispatch failed for %s %s %s: %s", model, cycle, layer, exc)
+
+        _tick_cycle_finalize(project_root_str, model, cycle, finalize_meta, profile, mode, decrement=1)
+        return rep
+    except Exception:
+        if is_final_attempt:
+            _record_cycle_failure(finalize_meta, f"{layer}:f{int(hour):03d}:EXCEPTION")
+            if loop_meta:
+                try:
+                    _dispatch_immediate_loop(
+                        project_root_str, model, cycle, layer, loop_meta, profile, mode, finalize_meta=finalize_meta
+                    )
+                except Exception:
+                    pass
+            _tick_cycle_finalize(project_root_str, model, cycle, finalize_meta, profile, mode, decrement=1)
+        raise
 
 
 def execute_loop_job(
@@ -129,22 +303,297 @@ def execute_loop_job(
     hours: List[int],
     profile: str = "full",
     mode: str = "full",
+    finalize_meta: Optional[Dict[str, Any]] = None,
+    is_final_attempt: bool = True,
 ) -> Dict[str, Any]:
-    """Build incremental GIF + MP4 for a completed (model, cycle, layer) and advance latest.json."""
+    """Build and upload one layer's GIF/MP4 + manifest.json. Never writes pointers or deletes local/raw."""
+    from ..core.config import load_yaml
     from ..pipeline.latest_runner import run_latest
 
-    return run_latest(
-        project_root=Path(project_root_str),
-        models=[model],
-        layers=[layer],
-        mode=mode,
-        profile=profile,
-        hours_override=[int(h) for h in hours],
-        cycle_override=cycle,
-        no_gif=False,
-        no_video=False,
-        progressive=False,
-        in_process=True,
-        skip_lock=True,
-        dry_run=False,
-    )
+    project_root = Path(project_root_str)
+    try:
+        rep = run_latest(
+            project_root=project_root,
+            models=[model],
+            layers=[layer],
+            mode=mode,
+            profile=profile,
+            hours_override=[int(h) for h in hours],
+            cycle_override=cycle,
+            no_gif=False,
+            no_video=False,
+            update_pointers=False,
+            progressive=True,
+            in_process=True,
+            skip_lock=True,
+            dry_run=False,
+        )
+        if mode == "full":
+            s3_backend, out_root, _, _ = _get_s3_and_paths(project_root, mode)
+            if s3_backend is not None:
+                models_cfg = load_yaml(project_root / "config" / "models.yaml").get("models", {})
+                region = models_cfg.get(model, {}).get("default_region", "CONUS_mercator")
+                model_path = _resolve_model_path(model, (finalize_meta or {}).get("expected_spec"))
+                base_rel = f"{model_path}/{layer}/{region}"
+                gdir = out_root / base_rel / "gif" / cycle
+                vdir = out_root / base_rel / "video" / cycle
+                asset_rels = []
+                if gdir.is_dir():
+                    asset_rels.extend(f"{base_rel}/gif/{cycle}/{p.name}" for p in sorted(gdir.glob("*.gif")))
+                if vdir.is_dir():
+                    asset_rels.extend(f"{base_rel}/video/{cycle}/{p.name}" for p in sorted(vdir.glob("*.mp4")))
+                manifest_rel = f"{base_rel}/single/{cycle}/manifest.json"
+                s3_backend.publish_run(
+                    local_output_root=out_root,
+                    asset_rel_paths=asset_rels,
+                    manifest_rel_path=manifest_rel,
+                    pointer_rel_paths=(),
+                )
+        _tick_cycle_finalize(project_root_str, model, cycle, finalize_meta, profile, mode, decrement=1)
+        return rep
+    except Exception:
+        if is_final_attempt:
+            _record_cycle_failure(finalize_meta, f"{layer}:loop:EXCEPTION")
+            _tick_cycle_finalize(project_root_str, model, cycle, finalize_meta, profile, mode, decrement=1)
+        raise
+
+
+def _notify_finalize_done(model_path: str, cycle: str, result: Dict[str, Any]) -> None:
+    redis_url = (os.environ.get("CELERY_BROKER_URL") or os.environ.get("REDIS_URL") or "").strip()
+    if not redis_url:
+        return
+    try:
+        import redis
+
+        conn = redis.Redis.from_url(redis_url)
+        nkey = f"finalize_notify:{model_path}:{cycle}"
+        conn.rpush(nkey, json.dumps(result))
+        conn.expire(nkey, 3600)
+    except Exception:
+        pass
+
+
+def execute_finalize_cycle_job(
+    project_root_str: str,
+    model: str,
+    cycle: str,
+    expected_spec: Dict[str, Any],
+    profile: str = "full",
+    mode: str = "full",
+) -> Dict[str, Any]:
+    """Finalize one (model, storm, cycle) after ALL frame and loop jobs finish.
+
+    Order:
+      1. Verify all expected PNG/GIF/MP4/manifest exist and passed QC (no missing/failed frames).
+      2. Verify every expected object on S3 (count + size).
+      3. Write runs.json + runs_index.json (keep_runs=12, tag old runs if S3_EXPIRE_MODE=tag).
+      4. Write latest.json LAST.
+      5. Mark cycle complete in scheduler_state.json and delete local raw & cycle outputs.
+    """
+    from ..core.config import get_runtime_env_config, load_yaml
+    from ..pipeline.latest_runner import read_old_latest_cycle, update_pointers_if_valid
+    from ..scheduler.state import SchedulerStateStore
+    from ..storage.archive import ArchiveManager, manage_s3_runs_index, write_model_runs_index
+    from ..storage.local_storage import LocalStorageBackend
+
+    project_root = Path(project_root_str)
+    s3_backend, out_root, raw_root, settings_cfg = _get_s3_and_paths(project_root, mode)
+    env_cfg = get_runtime_env_config(settings_cfg, project_root=project_root)
+    models_cfg = load_yaml(project_root / "config" / "models.yaml").get("models", {})
+
+    model_path = str(expected_spec.get("model_path") or model)
+    region = str(expected_spec.get("region") or models_cfg.get(model, {}).get("default_region", "CONUS_mercator"))
+    layers_map: Dict[str, List[int]] = {
+        str(lid): [int(h) for h in hrs]
+        for lid, hrs in (expected_spec.get("layers") or {}).items()
+    }
+    no_video = bool(expected_spec.get("no_video", False))
+
+    missing: List[str] = []
+    all_asset_rels: List[str] = []
+    manifest_rels: List[str] = []
+    layer_payloads: List[tuple[str, List[str], List[str], List[str], Dict[str, Any]]] = []
+
+    for lid, hrs in layers_map.items():
+        base_rel = f"{model_path}/{lid}/{region}"
+        sdir = out_root / base_rel / "single" / cycle
+        gdir = out_root / base_rel / "gif" / cycle
+        vdir = out_root / base_rel / "video" / cycle
+
+        frame_names: List[str] = []
+        for h in hrs:
+            fn = f"f{h:03d}.png"
+            rel_png = f"{base_rel}/single/{cycle}/{fn}"
+            if (sdir / fn).is_file():
+                frame_names.append(fn)
+                all_asset_rels.append(rel_png)
+            else:
+                missing.append(rel_png)
+
+        mpath = sdir / "manifest.json"
+        if not mpath.is_file():
+            missing.append(f"{base_rel}/single/{cycle}/manifest.json")
+            continue
+        try:
+            mdata = json.loads(mpath.read_text(encoding="utf-8"))
+        except Exception:
+            missing.append(f"{base_rel}/single/{cycle}/manifest.json (invalid json)")
+            continue
+        summ = mdata.get("summary", mdata)
+        if summ.get("qc_passed") is not True or int(summ.get("frames_failed", 0)) > 0:
+            missing.append(f"{lid}:qc_failed_or_frames_failed")
+            continue
+
+        gif_names: List[str] = []
+        video_names: List[str] = []
+        if len(hrs) >= 2:
+            if gdir.is_dir():
+                gif_names = [p.name for p in sorted(gdir.glob("*.gif"))]
+            if not gif_names:
+                missing.append(f"{base_rel}/gif/{cycle}/*.gif")
+            else:
+                all_asset_rels.extend(f"{base_rel}/gif/{cycle}/{gn}" for gn in gif_names)
+            if not no_video:
+                if vdir.is_dir():
+                    video_names = [p.name for p in sorted(vdir.glob("*.mp4"))]
+                if not video_names:
+                    missing.append(f"{base_rel}/video/{cycle}/*.mp4")
+                else:
+                    all_asset_rels.extend(f"{base_rel}/video/{cycle}/{vn}" for vn in video_names)
+
+        manifest_rels.append(f"{base_rel}/single/{cycle}/manifest.json")
+        layer_payloads.append((lid, frame_names, gif_names, video_names, mdata))
+
+    if missing:
+        logger.error("Finalize %s %s aborted (incomplete/failed): %s", model_path, cycle, missing)
+        res = {
+            "status": "FAILED_INCOMPLETE",
+            "model": model,
+            "model_path": model_path,
+            "cycle": cycle,
+            "missing": missing,
+        }
+        _notify_finalize_done(model_path, cycle, res)
+        return res
+
+    # Verify all expected objects on S3 before touching runs_index.json or latest.json
+    if mode == "full" and s3_backend is not None:
+        s3_backend.verify_uploaded_objects(out_root, all_asset_rels + manifest_rels)
+
+    # Write runs.json + latest.json locally and upload pointers (runs_index.json before latest.json)
+    any_advanced = False
+    latest_ptrs_to_upload: List[str] = []
+    runs_ptrs_to_upload: List[str] = []
+
+    for lid, frame_names, gif_names, video_names, mdata in layer_payloads:
+        base_rel = f"{model_path}/{lid}/{region}"
+        old_cyc = read_old_latest_cycle(out_root, model_path, lid, region, s3_backend=s3_backend)
+        should_advance = old_cyc == "none" or cycle >= old_cyc
+        if s3_backend is None:
+            if update_pointers_if_valid(
+                out_root, model_path, lid, region, cycle,
+                frame_names, gif_names, mdata, True, s3_backend=None, video_names=video_names,
+            ):
+                any_advanced = True
+            continue
+
+        # S3 mode: write runs.json first
+        LocalStorageBackend.write_runs_index(
+            type_dir=out_root / base_rel / "single",
+            model=model_path, layer=lid, region=region, output_type="single", expected_frames=len(frame_names),
+        )
+        runs_ptrs_to_upload.append(f"{base_rel}/single/runs.json")
+        if gif_names:
+            LocalStorageBackend.write_runs_index(
+                type_dir=out_root / base_rel / "gif",
+                model=model_path, layer=lid, region=region, output_type="gif", expected_frames=len(gif_names),
+            )
+            runs_ptrs_to_upload.append(f"{base_rel}/gif/runs.json")
+        if video_names:
+            LocalStorageBackend.write_runs_index(
+                type_dir=out_root / base_rel / "video",
+                model=model_path, layer=lid, region=region, output_type="video", expected_frames=len(video_names),
+            )
+            runs_ptrs_to_upload.append(f"{base_rel}/video/runs.json")
+
+        if should_advance:
+            any_advanced = True
+            LocalStorageBackend.write_latest_pointer(
+                pointer_path=out_root / base_rel / "single" / "latest.json",
+                model=model_path, layer=lid, region=region, output_type="single",
+                run_id=cycle, available_frames=frame_names, status="complete",
+            )
+            latest_ptrs_to_upload.append(f"{base_rel}/single/latest.json")
+            if gif_names:
+                LocalStorageBackend.write_latest_pointer(
+                    pointer_path=out_root / base_rel / "gif" / "latest.json",
+                    model=model_path, layer=lid, region=region, output_type="gif",
+                    run_id=cycle, available_frames=gif_names, status="complete",
+                )
+                latest_ptrs_to_upload.append(f"{base_rel}/gif/latest.json")
+            if video_names:
+                LocalStorageBackend.write_latest_pointer(
+                    pointer_path=out_root / base_rel / "video" / "latest.json",
+                    model=model_path, layer=lid, region=region, output_type="video",
+                    run_id=cycle, available_frames=video_names, status="complete",
+                )
+                latest_ptrs_to_upload.append(f"{base_rel}/video/latest.json")
+
+    if mode == "full" and s3_backend is not None:
+        # Upload runs.json -> runs_index.json (with 12-run retention & tagging) -> latest.json LAST
+        if runs_ptrs_to_upload:
+            s3_backend.publish_run(
+                local_output_root=out_root,
+                asset_rel_paths=(),
+                manifest_rel_path=None,
+                pointer_rel_paths=runs_ptrs_to_upload,
+            )
+        keep_n = int(os.environ.get("S3_KEEP_RUNS") or models_cfg.get(model, {}).get("keep_runs", 12))
+        manage_s3_runs_index(
+            s3_backend=s3_backend,
+            model_path=model_path,
+            keep_runs=keep_n,
+            new_runs=[{"cycle": cycle, "status": "complete", "layer_count": len(layer_payloads)}],
+            latest_run_id=cycle if any_advanced else None,
+        )
+        if latest_ptrs_to_upload:
+            s3_backend.publish_run(
+                local_output_root=out_root,
+                asset_rel_paths=(),
+                manifest_rel_path=None,
+                pointer_rel_paths=latest_ptrs_to_upload,
+            )
+
+        # Mark cycle complete in state store
+        state_dir = env_cfg.scratch_dir / "state"
+        store = SchedulerStateStore(state_dir / "scheduler_state.json")
+        store.mark_cycle_complete(model, cycle)
+        store.save()
+
+        # Delete local cycle outputs and cycle raw GRIB/.idx files AFTER S3 verification & pointers succeed
+        date_part, cyc_part = cycle.split("_", 1)
+        hh_part = cyc_part.rstrip("zZ").zfill(2)
+        raw_cycle_dir = raw_root / model_path / date_part / hh_part
+        raw_files = list(raw_cycle_dir.rglob("*.grib2")) + list(raw_cycle_dir.rglob("*.grb2")) if raw_cycle_dir.is_dir() else []
+        ArchiveManager.cleanup_verified_s3_cycle_local(
+            output_root=out_root,
+            raw_root=raw_root,
+            model_path=model_path,
+            run_id=cycle,
+            raw_files=raw_files,
+        )
+    else:
+        if mode == "full" and model in models_cfg:
+            write_model_runs_index(out_root, model, models_cfg[model], s3_backend=None)
+
+    res = {
+        "status": "FINALIZED",
+        "model": model,
+        "model_path": model_path,
+        "cycle": cycle,
+        "layers": len(layer_payloads),
+        "objects_verified": len(all_asset_rels) + len(manifest_rels),
+        "latest_advanced": any_advanced,
+    }
+    _notify_finalize_done(model_path, cycle, res)
+    return res

@@ -551,7 +551,15 @@ def is_cycle_already_passed(
                     and int(summ.get("frames_failed", 0)) == 0
                     and summ.get("qc_passed") is True
                 ):
-                    return True
+                    idx = s3_backend.get_json(f"{model}/runs_index.json") or {}
+                    in_idx = any(
+                        r.get("cycle") == run_id and r.get("status") == "complete"
+                        for r in (idx.get("runs") or [])
+                    )
+                    lptr = s3_backend.get_json(f"{model}/{layer_id}/{region}/single/latest.json") or {}
+                    in_latest = str(lptr.get("run_id") or "") == run_id
+                    if in_idx or in_latest:
+                        return True
         return False
     try:
         mdata = json.loads(mpath.read_text(encoding="utf-8"))

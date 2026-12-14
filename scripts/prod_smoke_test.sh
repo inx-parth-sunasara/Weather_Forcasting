@@ -71,12 +71,27 @@ echo "[smoke] Running scripts/check_config.py..."
 docker compose -p "$PROJECT_NAME" -f docker-compose.prod.yml run --rm -T --entrypoint python scheduler scripts/check_config.py
 
 # Background sampler for docker stats + peak scratch disk
+EARLY_LATEST_FLAG="$SCRATCH_TMP/early_latest.flag"
 (
   while true; do
     docker stats --no-stream --format "{{.Name}} {{.MemUsage}}" 2>/dev/null \
       | grep "^${PROJECT_NAME}" >> "$STATS_LOG" || true
     du -sk "$SCRATCH_TMP" 2>/dev/null | awk '{print $1}' >> "$DISK_LOG" || true
-    sleep 2
+    # Check that latest.json does NOT appear on S3 before finalize_dispatched is set in Redis
+    fin_set=$(docker compose -p "$PROJECT_NAME" -f docker-compose.prod.yml exec -T redis redis-cli KEYS "finalize_dispatched:*" 2>/dev/null | tr -d '\r\n' || true)
+    if [[ -z "$fin_set" ]]; then
+      has_latest=$(docker compose -p "$PROJECT_NAME" -f docker-compose.prod.yml run --rm -T --no-deps --entrypoint python scheduler -c '
+from pathlib import Path
+from weather_pipeline.core.config import load_yaml
+from weather_pipeline.storage.s3_storage import build_s3_backend_from_settings
+b = build_s3_backend_from_settings(load_yaml(Path("/app/config/settings.yaml")))
+print("1" if any(k.endswith("latest.json") for k in b.list_keys("hrrr")) else "")
+' 2>/dev/null || true)
+      if [[ "$has_latest" == "1" ]]; then
+        echo "1" > "$EARLY_LATEST_FLAG"
+      fi
+    fi
+    sleep 3
   done
 ) &
 MONITOR_PID=$!
@@ -185,8 +200,11 @@ print(f"Avg PNG / GIF / MP4 : {_avg_kb(png_sizes):.1f} KiB / {_avg_kb(gif_sizes)
 if total_s > 0 and png_sizes:
     print(f"Render+loop time    : {total_s:.2f}s ({len(png_sizes) / total_s:.2f} PNG/s end-to-end)")
 
-if len(png_sizes) != expected_pngs or not verify_ok:
-    print(f"FAIL: expected {expected_pngs} PNGs on S3, found {len(png_sizes)}, verify_ok={verify_ok}")
+if len(png_sizes) != expected_pngs or len(gif_sizes) != 2 or len(mp4_sizes) != 2 or not verify_ok:
+    print(
+        f"FAIL: expected {expected_pngs} PNGs, 2 GIFs, 2 MP4s on S3; "
+        f"found {len(png_sizes)} PNGs, {len(gif_sizes)} GIFs, {len(mp4_sizes)} MP4s, verify_ok={verify_ok}"
+    )
     sys.exit(1)
 PY
 
@@ -240,7 +258,13 @@ for k in sorted(peaks):
 PY
 echo "================================================================="
 
-if [[ $SUMMARY_RC -ne 0 || "$RAW_LEFT" -ne 0 || "$OUT_LEFT" -ne 0 || $OOM_FOUND -ne 0 ]]; then
+EARLY_LATEST=0
+if [[ -f "$EARLY_LATEST_FLAG" ]]; then
+  EARLY_LATEST=1
+  echo "FAIL: latest.json appeared on S3 BEFORE finalize ran!"
+fi
+
+if [[ $SUMMARY_RC -ne 0 || "$RAW_LEFT" -ne 0 || "$OUT_LEFT" -ne 0 || $OOM_FOUND -ne 0 || $EARLY_LATEST -ne 0 ]]; then
   FAILED=1
   echo "SMOKE TEST RESULT: FAIL"
   exit 1

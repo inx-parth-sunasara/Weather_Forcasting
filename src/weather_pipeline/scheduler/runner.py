@@ -614,10 +614,15 @@ class SchedulerRunner:
         if dry_run:
             return summary
 
-        from ..queue.tasks import set_local_loop_counter
+        from ..queue.tasks import execute_finalize_cycle_job, set_local_finalize_counter, set_local_loop_counter
 
         backend_name = queue.backend_name()
-        redis_url = str(os.environ.get("REDIS_URL") or (self.settings_cfg.get("queue") or {}).get("redis_url") or "")
+        redis_url = str(
+            os.environ.get("CELERY_BROKER_URL")
+            or os.environ.get("REDIS_URL")
+            or (self.settings_cfg.get("queue") or {}).get("redis_url")
+            or ""
+        )
         redis_conn = getattr(queue, "conn", None)
         if redis_conn is None and backend_name in ("redis", "celery") and redis_url:
             import redis as _redis_mod
@@ -640,6 +645,46 @@ class SchedulerRunner:
                     "redis_url": redis_url,
                 }
 
+        finalize_meta_by_cycle: Dict[Tuple[str, str], Dict[str, Any]] = {}
+        for (model, cyc_id), (hours, layer_ids) in active_cycles.items():
+            mcfg = self.models_cfg.get(model, {})
+            region = str(mcfg.get("default_region", "CONUS_mercator"))
+            model_path = model
+            expected_layers = {lid: list(layer_hours.get((model, cyc_id, lid), hours)) for lid in layer_ids}
+            frame_cnt = sum(int(layer_pending.get((model, cyc_id, lid), 0)) for lid in layer_ids)
+            loop_cnt = sum(
+                1 for lid in layer_ids
+                if len(expected_layers[lid]) >= 2
+                and (
+                    int(layer_pending.get((model, cyc_id, lid), 0)) > 0
+                    or all(
+                        self.state_store.get_entry(model, cyc_id, h, lid)["status"] == "published"
+                        for h in expected_layers[lid]
+                    )
+                )
+            )
+            total_ops = frame_cnt + loop_cnt
+            fkey = f"finalize_rem:{model_path}:{cyc_id}"
+            expected_spec = {
+                "model_path": model_path,
+                "region": region,
+                "layers": expected_layers,
+                "no_video": bool(no_video),
+            }
+            if redis_conn is not None:
+                redis_conn.set(fkey, max(1, total_ops), ex=86400)
+                redis_conn.delete(f"finalize_dispatched:{fkey}")
+                redis_conn.delete(f"finalize_notify:{model_path}:{cyc_id}")
+            else:
+                set_local_finalize_counter(fkey, max(1, total_ops))
+            finalize_meta_by_cycle[(model, cyc_id)] = {
+                "counter_key": fkey,
+                "expected_spec": expected_spec,
+                "backend": backend_name,
+                "redis_url": redis_url,
+                "total_ops": total_ops,
+            }
+
         # Persist active cycle + pending entries immediately so run_status.py reflects the current run
         self.state_store.save()
 
@@ -655,6 +700,7 @@ class SchedulerRunner:
                 j.profile,
                 j.mode,
                 loop_meta_by_layer.get((j.model, j.cycle, j.layer)),
+                finalize_meta_by_cycle.get((j.model, j.cycle)),
             )
             for j in interleaved
         ]
@@ -703,21 +749,51 @@ class SchedulerRunner:
                         queue_name="loop",
                     )
                     loop_handles.append(
-                        queue.enqueue(lj, execute_loop_job, str(self.project_root), model, cyc_id, lid, pub_hrs, profile, mode)
+                        queue.enqueue(
+                            lj,
+                            execute_loop_job,
+                            str(self.project_root),
+                            model,
+                            cyc_id,
+                            lid,
+                            pub_hrs,
+                            profile,
+                            mode,
+                            finalize_meta_by_cycle.get((model, cyc_id)),
+                        )
                     )
         if loop_handles:
             queue.wait_all(loop_handles)
         summary["enqueued_loops"] = len(dispatched_loops) + len(loop_handles)
 
-        for (model, cyc_id), (hours, layer_ids) in active_cycles.items():
-            if all(
-                self.state_store.get_entry(model, cyc_id, h, lid)["status"] in ("published", "skipped", "failed")
-                for h in hours for lid in layer_ids
-            ):
+        # Wait for atomic finalize job per cycle (only when jobs were enqueued or all frames already published)
+        summary["finalized"] = {}
+        for (model, cyc_id), fmeta in finalize_meta_by_cycle.items():
+            model_path = fmeta["expected_spec"]["model_path"]
+            layers_map = fmeta["expected_spec"]["layers"]
+            all_published = all(
+                self.state_store.get_entry(model, cyc_id, h, lid)["status"] == "published"
+                for lid, hrs in layers_map.items()
+                for h in hrs
+            )
+            if fmeta["total_ops"] == 0:
+                if not all_published:
+                    continue
+                fin_res = execute_finalize_cycle_job(
+                    str(self.project_root), model, cyc_id, fmeta["expected_spec"], profile=profile, mode=mode
+                )
+            elif redis_conn is not None and backend_name in ("redis", "celery"):
+                nkey = f"finalize_notify:{model_path}:{cyc_id}"
+                popped = redis_conn.blpop(nkey, timeout=1800)
+                fin_res = json.loads(popped[1].decode("utf-8")) if popped else {"status": "TIMEOUT"}
+            else:
+                fin_res = {"status": "LOCAL_DONE"}
+            summary["finalized"][f"{model}:{cyc_id}"] = fin_res
+            if fin_res.get("status") == "FINALIZED":
                 self.state_store.mark_cycle_complete(model, cyc_id, now_dt=now_dt)
                 summary["models"][model]["cycles"][cyc_id] = "complete"
-            if mode == "full":
-                write_model_runs_index(out_root, model, self.models_cfg[model], s3_backend=s3_backend, now_dt=now_dt)
+            elif fin_res.get("status") == "FAILED_INCOMPLETE":
+                summary["models"][model]["cycles"][cyc_id] = f"incomplete ({len(fin_res.get('missing', []))} missing)"
         self.state_store.save()
         return summary
 

@@ -66,10 +66,12 @@ def task_execute_frame_job(
     profile: str = "full",
     mode: str = "full",
     loop_meta: Optional[Dict[str, Any]] = None,
+    finalize_meta: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Celery task wrapping execute_frame_job with exponential backoff retry."""
     from .tasks import execute_frame_job
 
+    is_final = bool(getattr(self.request, "retries", 0) >= int(getattr(self, "max_retries", 0)))
     return execute_frame_job(
         project_root_str=project_root_str,
         model=model,
@@ -79,6 +81,8 @@ def task_execute_frame_job(
         profile=profile,
         mode=mode,
         loop_meta=loop_meta,
+        finalize_meta=finalize_meta,
+        is_final_attempt=is_final,
     )
 
 
@@ -100,16 +104,51 @@ def task_execute_loop_job(
     hours: List[int],
     profile: str = "full",
     mode: str = "full",
+    finalize_meta: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Celery task wrapping execute_loop_job with exponential backoff retry."""
     from .tasks import execute_loop_job
 
+    is_final = bool(getattr(self.request, "retries", 0) >= int(getattr(self, "max_retries", 0)))
     return execute_loop_job(
         project_root_str=project_root_str,
         model=model,
         cycle=cycle,
         layer=layer,
         hours=hours,
+        profile=profile,
+        mode=mode,
+        finalize_meta=finalize_meta,
+        is_final_attempt=is_final,
+    )
+
+
+@celery_app.task(
+    name="weather_pipeline.execute_finalize_cycle_job",
+    bind=True,
+    autoretry_for=(Exception,),
+    retry_backoff=True,
+    retry_backoff_max=300,
+    retry_jitter=True,
+    max_retries=5,
+)
+def task_execute_finalize_cycle_job(
+    self: Any,
+    project_root_str: str,
+    model: str,
+    cycle: str,
+    expected_spec: Dict[str, Any],
+    profile: str = "full",
+    mode: str = "full",
+) -> Dict[str, Any]:
+    """Celery task wrapping execute_finalize_cycle_job."""
+    from .tasks import execute_finalize_cycle_job
+
+    return execute_finalize_cycle_job(
+        project_root_str=project_root_str,
+        model=model,
+        cycle=cycle,
+        expected_spec=expected_spec,
         profile=profile,
         mode=mode,
     )
