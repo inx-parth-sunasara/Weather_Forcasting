@@ -39,6 +39,8 @@ class S3StorageBackend(BaseStorageBackend):
         upload_workers: int = 4,
         cache_control_immutable: str = "public, max-age=31536000, immutable",
         cache_control_pointer: str = "public, max-age=60",
+        public_base_url: str = "",
+        expire_mode: str = "none",
         s3_client: Optional[Any] = None,
     ) -> None:
         self.bucket_name = bucket_name
@@ -48,6 +50,8 @@ class S3StorageBackend(BaseStorageBackend):
         self.upload_workers = max(1, int(upload_workers))
         self.cache_control_immutable = cache_control_immutable
         self.cache_control_pointer = cache_control_pointer
+        self.public_base_url = public_base_url.strip().rstrip("/")
+        self.expire_mode = expire_mode.strip().lower() if expire_mode else "none"
         self._s3_client: Optional[Any] = s3_client
         self._transfer_config: Optional[Any] = None
 
@@ -194,26 +198,23 @@ class S3StorageBackend(BaseStorageBackend):
 
 def build_s3_backend_from_settings(settings_cfg: Dict[str, Any], s3_client: Optional[Any] = None) -> Optional[S3StorageBackend]:
     """Build S3StorageBackend when storage.backend == 's3' (supports env var overrides for Docker/AWS)."""
-    import os
+    from ..core.config import get_runtime_env_config
 
-    st = settings_cfg.get("storage", {})
-    backend = os.environ.get("STORAGE_BACKEND", str(st.get("backend", "local"))).lower()
-    if backend != "s3":
+    env_cfg = get_runtime_env_config(settings_cfg)
+    if env_cfg.storage_backend != "s3":
         return None
-    s3_cfg = st.get("s3", {})
-    bucket = str(os.environ.get("S3_BUCKET") or s3_cfg.get("bucket") or s3_cfg.get("bucket_name") or "").strip()
-    if not bucket:
-        raise StorageError("storage.backend is 's3' but storage.s3.bucket is empty")
-    prefix = str(os.environ.get("S3_PREFIX", s3_cfg.get("prefix", "")))
-    region = str(os.environ.get("AWS_REGION", s3_cfg.get("region", "us-east-1")))
-    endpoint = os.environ.get("AWS_ENDPOINT_URL", s3_cfg.get("endpoint_url") or "")
+    if not env_cfg.s3_bucket:
+        raise StorageError("storage.backend is 's3' but S3_BUCKET / storage.s3.bucket is empty")
+    s3_cfg = (settings_cfg or {}).get("storage", {}).get("s3", {}) or {}
     return S3StorageBackend(
-        bucket_name=bucket,
-        prefix=prefix,
-        region=region,
-        endpoint_url=endpoint,
+        bucket_name=env_cfg.s3_bucket,
+        prefix=env_cfg.s3_prefix,
+        region=env_cfg.aws_region,
+        endpoint_url=env_cfg.s3_endpoint_url,
         upload_workers=int(s3_cfg.get("upload_workers", 4)),
         cache_control_immutable=str(s3_cfg.get("cache_control_immutable", "public, max-age=31536000, immutable")),
         cache_control_pointer=str(s3_cfg.get("cache_control_pointer", "public, max-age=60")),
+        public_base_url=env_cfg.public_base_url,
+        expire_mode=env_cfg.s3_expire_mode,
         s3_client=s3_client,
     )
