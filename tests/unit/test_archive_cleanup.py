@@ -186,4 +186,8 @@ def test_s3_lifecycle_json_valid() -> None:
 
 def test_hrrr_cycles_only_00_06_12_18() -> None:
     m = yaml.safe_load((REPO_ROOT / "config" / "models.yaml").read_text())["models"]["hrrr"]
-    assert sorted(m["cycles"].keys()) == ["00", "06", "12", "18"]
+    assert sorted(m["cycles"].keys()) == [f"{h:02d}" for h in range(24)]
+    hbc = m["hours_by_cycle"]
+    for major in ("00", "06", "12", "18"):
+        assert hbc[major]["end"] == 48
+    assert hbc["default_hourly"]["end"] == 18
