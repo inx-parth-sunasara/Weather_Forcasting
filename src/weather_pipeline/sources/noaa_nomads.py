@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+import time
 import urllib.error
 import urllib.request
 from typing import Any, Optional, Tuple
@@ -13,16 +15,34 @@ from ..core.constants import DEFAULT_USER_AGENT
 class NOAANOMADSSource(BaseDataSource):
     """Data source for NOAA NOMADS HTTP server."""
 
+    _RATE_LOCK = threading.Lock()
+    _LAST_REQ_TS: float = 0.0
+
     def __init__(
         self,
         base_url: str,
         timeout: int = 90,
         user_agent: str = DEFAULT_USER_AGENT,
         pool_maxsize: int = 4,
+        min_interval_sec: Optional[float] = None,
     ) -> None:
         super().__init__(name="noaa_nomads", base_url=base_url, timeout=timeout, user_agent=user_agent)
         self.pool_maxsize = pool_maxsize
+        if min_interval_sec is None:
+            import os
+            min_interval_sec = float(os.environ.get("NOMADS_MIN_INTERVAL_SEC") or 0.5)
+        self.min_interval_sec = max(0.0, float(min_interval_sec))
         self._session: Optional[Any] = None
+
+    def _throttle(self) -> None:
+        if self.min_interval_sec <= 0.0:
+            return
+        with NOAANOMADSSource._RATE_LOCK:
+            now = time.monotonic()
+            wait = self.min_interval_sec - (now - NOAANOMADSSource._LAST_REQ_TS)
+            if wait > 0:
+                time.sleep(wait)
+            NOAANOMADSSource._LAST_REQ_TS = time.monotonic()
 
     def _get_session(self) -> Optional[Any]:
         if self._session is None:
@@ -44,6 +64,7 @@ class NOAANOMADSSource(BaseDataSource):
         return f"{self.base_url}/{relative_path.lstrip('/')}"
 
     def check_availability(self, relative_path: str) -> bool:
+        self._throttle()
         url = self.build_file_url(relative_path)
         sess = self._get_session()
         if sess is not None:

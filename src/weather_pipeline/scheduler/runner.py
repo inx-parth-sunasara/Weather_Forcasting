@@ -243,7 +243,10 @@ class SchedulerRunner:
                 no_video=no_video, cycles_override=cycles_override, job_queue=job_queue, now_dt=now_dt,
             )
 
+        _MODEL_PRIORITY = {"hrrr": 0, "hafsa": 1, "hafsb": 2, "rrfs": 3, "gfs": 4}
         target_models = list(models) if models else list(self.sched_cfg.get("models") or self.models_cfg.keys())
+        if models is None:
+            target_models.sort(key=lambda m: _MODEL_PRIORITY.get(m, 99))
         lc_cfg = self.settings_cfg.get("lifecycle", {})
         backfill_n = int(os.environ.get("BACKFILL_CYCLES", lc_cfg.get("backfill_cycles", self.sched_cfg.get("cycles_lookback", 2))))
         lookback = max(1, backfill_n)
@@ -525,7 +528,10 @@ class SchedulerRunner:
 
         now_dt = now_dt or self.now_fn()
         queue = job_queue or build_job_queue(self.settings_cfg)
+        _MODEL_PRIORITY = {"hrrr": 0, "hafsa": 1, "hafsb": 2, "rrfs": 3, "gfs": 4}
         target_models = list(models) if models else list(self.sched_cfg.get("models") or self.models_cfg.keys())
+        if models is None:
+            target_models.sort(key=lambda m: _MODEL_PRIORITY.get(m, 99))
         lc_cfg = self.settings_cfg.get("lifecycle", {})
         lookback = max(1, int(os.environ.get("BACKFILL_CYCLES", lc_cfg.get("backfill_cycles", 1))))
         max_attempts = int(self.sched_cfg.get("retry_max_attempts", 5))
@@ -665,6 +671,40 @@ class SchedulerRunner:
                             )
                         )
 
+        # Stale backlog replacement: if a newer cycle of a model has available hours, supersede older incomplete cycles
+        for model in target_models:
+            if model in ("hafsa", "hafsb"):
+                continue
+            model_cycles = sorted(
+                [cid for (m, cid) in active_cycles if m == model],
+                reverse=True,
+            )
+            if len(model_cycles) > 1:
+                newest_cid = model_cycles[0]
+                newest_has_pending = any(
+                    layer_pending.get((model, newest_cid, lid), 0) > 0
+                    for lid in active_cycles[(model, newest_cid)][1]
+                )
+                if newest_has_pending:
+                    for stale_cid in model_cycles[1:]:
+                        stale_hrs, stale_lids = active_cycles.pop((model, stale_cid))
+                        for lid in stale_lids:
+                            layer_pending.pop((model, stale_cid, lid), None)
+                            layer_hours.pop((model, stale_cid, lid), None)
+                            layer_all_avail.pop((model, stale_cid, lid), None)
+                            for h in stale_hrs:
+                                ent = self.state_store.get_entry(model, stale_cid, h, lid)
+                                if ent["status"] not in ("published", "skipped"):
+                                    self.state_store.set_entry(
+                                        model, stale_cid, h, lid, status="skipped",
+                                        attempts=int(ent["attempts"]), now_dt=now_dt,
+                                        last_error=f"superseded_by_{newest_cid}",
+                                    )
+                        self.state_store.mark_cycle_complete(model, stale_cid, now_dt=now_dt)
+                        if model in jobs_by_model:
+                            jobs_by_model[model] = [j for j in jobs_by_model[model] if j.cycle != stale_cid]
+                        summary["models"][model]["cycles"][stale_cid] = f"superseded_by_{newest_cid}"
+
         interleaved = round_robin_interleave(jobs_by_model)
         summary["enqueued_frames"] = len(interleaved)
         if dry_run:
@@ -703,7 +743,8 @@ class SchedulerRunner:
 
         finalize_meta_by_cycle: Dict[Tuple[str, str], Dict[str, Any]] = {}
         for (model, cyc_id), (hours, layer_ids) in active_cycles.items():
-            mcfg = self.models_cfg.get(model, {})
+            base_model = model.split("/")[0]
+            mcfg = self.models_cfg.get(base_model, {})
             region = str(mcfg.get("default_region", "CONUS_mercator"))
             model_path = model
             expected_layers = {lid: list(layer_hours.get((model, cyc_id, lid), hours)) for lid in layer_ids}
@@ -744,38 +785,139 @@ class SchedulerRunner:
         # Persist active cycle + pending entries immediately so run_status.py reflects the current run
         self.state_store.save()
 
-        handles = [
-            queue.enqueue(
-                j,
-                execute_frame_job,
-                str(self.project_root),
-                j.model,
-                j.cycle,
-                j.hour,
-                j.layer,
-                j.profile,
-                j.mode,
-                loop_meta_by_layer.get((j.model, j.cycle, j.layer)),
-                finalize_meta_by_cycle.get((j.model, j.cycle)),
-            )
-            for j in interleaved
-        ]
+        from ..queue.tasks import execute_download_hour_job, execute_hour_batch_job
+
         dispatched_loops: set[Tuple[str, str, str]] = set()
-        for job, rep, exc in queue.wait_all(handles):
-            ent = self.state_store.get_entry(job.model, job.cycle, int(job.hour), job.layer)
-            if exc is not None:
-                self.state_store.set_entry(job.model, job.cycle, int(job.hour), job.layer, status="failed", attempts=int(ent["attempts"]) + 1, now_dt=now_dt, last_error=str(exc))
-            else:
-                if isinstance(rep, dict) and rep.get("loop_dispatched"):
-                    dispatched_loops.add((job.model, job.cycle, job.layer))
-                res_list = (rep or {}).get("results") if isinstance(rep, dict) else []
-                rst = str((res_list[0] if res_list else {}).get("status") or "")
-                if rst.startswith("SKIPPED"):
-                    self.state_store.set_entry(job.model, job.cycle, int(job.hour), job.layer, status="skipped", attempts=int(ent["attempts"]), now_dt=now_dt, last_error=str((res_list[0] if res_list else {}).get("reason") or "skipped"))
-                elif rst == "FAILED":
-                    self.state_store.set_entry(job.model, job.cycle, int(job.hour), job.layer, status="failed", attempts=int(ent["attempts"]) + 1, now_dt=now_dt, last_error=str((res_list[0] if res_list else {}).get("reason") or "FAILED"))
+        if backend_name in ("redis", "celery"):
+            # Separate download (queue=download) and batch-render (queue=render: decode once, render all layers per hour)
+            # Ordered by model priority (hrrr first, gfs last)
+            hour_groups: Dict[Tuple[str, str, int], List[str]] = {}
+            for j in interleaved:
+                hour_groups.setdefault((j.model, j.cycle, int(j.hour)), []).append(j.layer)
+
+            sorted_groups = sorted(
+                hour_groups.items(),
+                key=lambda kv: (_MODEL_PRIORITY.get(kv[0][0].split("/")[0], 99), kv[0][1], kv[0][2]),
+            )
+            dl_handles = [
+                queue.enqueue(
+                    JobSpec(
+                        job_id=f"dl:{mk}:{cyc}:{hr:03d}",
+                        job_type="download",
+                        model=mk,
+                        cycle=cyc,
+                        hour=hr,
+                        profile=profile,
+                        mode=mode,
+                        queue_name="download",
+                    ),
+                    execute_download_hour_job,
+                    str(self.project_root),
+                    mk,
+                    cyc,
+                    hr,
+                    lids,
+                    profile,
+                    mode,
+                )
+                for (mk, cyc, hr), lids in sorted_groups
+            ]
+            if dl_handles:
+                queue.wait_all(dl_handles)
+
+            batch_handles = [
+                queue.enqueue(
+                    JobSpec(
+                        job_id=f"batch:{mk}:{cyc}:{hr:03d}",
+                        job_type="frame",
+                        model=mk,
+                        cycle=cyc,
+                        hour=hr,
+                        profile=profile,
+                        mode=mode,
+                        queue_name="render",
+                    ),
+                    execute_hour_batch_job,
+                    str(self.project_root),
+                    mk,
+                    cyc,
+                    hr,
+                    lids,
+                    profile,
+                    mode,
+                    {lid: loop_meta_by_layer[(mk, cyc, lid)] for lid in lids if (mk, cyc, lid) in loop_meta_by_layer},
+                    finalize_meta_by_cycle.get((mk, cyc)),
+                )
+                for (mk, cyc, hr), lids in sorted_groups
+            ]
+            for job, rep, exc in queue.wait_all(batch_handles):
+                lids_in_batch = hour_groups[(job.model, job.cycle, int(job.hour))]
+                if exc is not None:
+                    for lid in lids_in_batch:
+                        ent = self.state_store.get_entry(job.model, job.cycle, int(job.hour), lid)
+                        self.state_store.set_entry(
+                            job.model, job.cycle, int(job.hour), lid,
+                            status="failed", attempts=int(ent["attempts"]) + 1, now_dt=now_dt, last_error=str(exc),
+                        )
                 else:
-                    self.state_store.set_entry(job.model, job.cycle, int(job.hour), job.layer, status="published", attempts=int(ent["attempts"]) + 1, now_dt=now_dt)
+                    res_list = (rep or {}).get("results") if isinstance(rep, dict) else []
+                    by_lid = {str(r.get("layer")): r for r in res_list if isinstance(r, dict)}
+                    for lid in lids_in_batch:
+                        ent = self.state_store.get_entry(job.model, job.cycle, int(job.hour), lid)
+                        rinfo = by_lid.get(lid, {})
+                        rst = str(rinfo.get("status") or "")
+                        if rst.startswith("SKIPPED"):
+                            self.state_store.set_entry(
+                                job.model, job.cycle, int(job.hour), lid,
+                                status="skipped", attempts=int(ent["attempts"]), now_dt=now_dt,
+                                last_error=str(rinfo.get("reason") or "skipped"),
+                            )
+                        elif rst in ("FAILED", "QC_FAILED", "PAUSED_LOW_DISK"):
+                            self.state_store.set_entry(
+                                job.model, job.cycle, int(job.hour), lid,
+                                status="failed", attempts=int(ent["attempts"]) + 1, now_dt=now_dt,
+                                last_error=str(rinfo.get("reason") or rst),
+                            )
+                        else:
+                            self.state_store.set_entry(
+                                job.model, job.cycle, int(job.hour), lid,
+                                status="published", attempts=int(ent["attempts"]) + 1, now_dt=now_dt,
+                            )
+                        if (job.model, job.cycle, lid) in loop_meta_by_layer and redis_conn is not None:
+                            if redis_conn.get(f"loop_dispatched:{job.model}:{job.cycle}:{lid}"):
+                                dispatched_loops.add((job.model, job.cycle, lid))
+        else:
+            handles = [
+                queue.enqueue(
+                    j,
+                    execute_frame_job,
+                    str(self.project_root),
+                    j.model,
+                    j.cycle,
+                    j.hour,
+                    j.layer,
+                    j.profile,
+                    j.mode,
+                    loop_meta_by_layer.get((j.model, j.cycle, j.layer)),
+                    finalize_meta_by_cycle.get((j.model, j.cycle)),
+                )
+                for j in interleaved
+            ]
+            for job, rep, exc in queue.wait_all(handles):
+                ent = self.state_store.get_entry(job.model, job.cycle, int(job.hour), job.layer)
+                if exc is not None:
+                    self.state_store.set_entry(job.model, job.cycle, int(job.hour), job.layer, status="failed", attempts=int(ent["attempts"]) + 1, now_dt=now_dt, last_error=str(exc))
+                else:
+                    if isinstance(rep, dict) and rep.get("loop_dispatched"):
+                        dispatched_loops.add((job.model, job.cycle, job.layer))
+                    res_list = (rep or {}).get("results") if isinstance(rep, dict) else []
+                    rst = str((res_list[0] if res_list else {}).get("status") or "")
+                    if rst.startswith("SKIPPED"):
+                        self.state_store.set_entry(job.model, job.cycle, int(job.hour), job.layer, status="skipped", attempts=int(ent["attempts"]), now_dt=now_dt, last_error=str((res_list[0] if res_list else {}).get("reason") or "skipped"))
+                    elif rst == "FAILED":
+                        self.state_store.set_entry(job.model, job.cycle, int(job.hour), job.layer, status="failed", attempts=int(ent["attempts"]) + 1, now_dt=now_dt, last_error=str((res_list[0] if res_list else {}).get("reason") or "FAILED"))
+                    else:
+                        self.state_store.set_entry(job.model, job.cycle, int(job.hour), job.layer, status="published", attempts=int(ent["attempts"]) + 1, now_dt=now_dt)
         self.state_store.save()
 
         # Incremental loop jobs: fallback for layers whose frames were already done before this run

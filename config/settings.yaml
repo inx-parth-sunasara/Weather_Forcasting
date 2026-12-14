@@ -55,8 +55,10 @@ logging:
   file: "./logs/pipeline.log"
 
 scheduler:
+  models: ["hrrr", "rrfs", "hafsa", "hafsb", "gfs"]
   poll_interval_min: 10
   cycles_lookback: 2
+  nomads_min_interval_sec: 0.5
   state_dir: "./data/state"
   heartbeat_file: "./data/state/heartbeat.json"
   retry_max_attempts: 5

@@ -233,6 +233,180 @@ def _get_s3_and_paths(project_root: Path, mode: str) -> tuple[Any, Path, Path, D
     return s3_backend, out_root, raw_root, settings_cfg
 
 
+def execute_download_hour_job(
+    project_root_str: str,
+    model: str,
+    cycle: str,
+    hour: int,
+    layers: List[str],
+    profile: str = "full",
+    mode: str = "full",
+) -> Dict[str, Any]:
+    """Download byte-range GRIB slices for one (model, cycle, hour) on the download worker."""
+    from ..core.config import get_runtime_env_config, load_config, load_yaml
+    from ..ingestion.download_manager import DownloadManager
+    from ..pipeline.latest_runner import (
+        _required_hours_for_frame,
+        load_pipeline_layers,
+        required_queries_for_layer_hour,
+    )
+    from ..sources.aws_s3 import AWSS3Source
+    from ..sources.fallback import SourceManager
+    from ..sources.noaa_nomads import NOAANOMADSSource
+
+    project_root = Path(project_root_str)
+    settings_cfg = load_yaml(project_root / "config" / "settings.yaml")
+    env_cfg = get_runtime_env_config(settings_cfg, project_root=project_root)
+    settings = load_config(project_root / "config")
+    pipeline_layers = load_pipeline_layers(project_root / "config")
+    base_model = model.split("/")[0]
+    mcfg = settings.models[base_model]
+    raw_dir = env_cfg.scratch_dir / "raw"
+    raw_dir.mkdir(parents=True, exist_ok=True)
+
+    # Check MIN_FREE_DISK_GB before downloading
+    import shutil
+    free_gb = shutil.disk_usage(env_cfg.scratch_dir).free / (1024 ** 3)
+    if free_gb < env_cfg.min_free_disk_gb:
+        return {"status": "PAUSED_LOW_DISK", "free_gb": round(free_gb, 2), "min_gb": env_cfg.min_free_disk_gb}
+
+    src_prim_cfg = mcfg["sources"]["primary"]
+    src_fb_cfg = mcfg["sources"].get("fallback")
+    src_prim = (
+        NOAANOMADSSource(base_url=src_prim_cfg["base_url"])
+        if src_prim_cfg.get("type") == "noaa_nomads"
+        else AWSS3Source(bucket_name=src_prim_cfg["bucket"])
+    )
+    src_fb = (
+        NOAANOMADSSource(base_url=src_fb_cfg["base_url"])
+        if isinstance(src_fb_cfg, dict) and src_fb_cfg.get("base_url")
+        else None
+    )
+    dm = DownloadManager(source_manager=SourceManager(primary=src_prim, fallback=src_fb), raw_cache_dir=raw_dir)
+    date_str, cyc_z = cycle.split("_", 1)
+    cyc_str = cyc_z.rstrip("zZ").zfill(2)
+
+    q_by_h: Dict[int, Dict[tuple[str, Optional[str], Optional[str]], Dict[str, Any]]] = {}
+    for lid in layers:
+        lcfg = pipeline_layers.get(lid) or {}
+        deps = _required_hours_for_frame(base_model, lcfg, int(hour))
+        for q in required_queries_for_layer_hour(base_model, lid, lcfg, int(hour)):
+            target_h = int(q.pop("__extra_hour", hour))
+            if base_model == "hrrr" and lcfg.get("hrrr_stream"):
+                q["stream"] = str(lcfg["hrrr_stream"])
+            elif base_model == "rrfs" and lcfg.get("rrfs_stream"):
+                q["stream"] = str(lcfg["rrfs_stream"])
+            key = (q["var"], q["level"], q.get("ftime"))
+            q_by_h.setdefault(target_h, {})[key] = q
+        for dh in deps:
+            if dh != int(hour) and dh not in q_by_h:
+                for q in required_queries_for_layer_hour(base_model, lid, lcfg, int(dh)):
+                    target_h = int(q.pop("__extra_hour", dh))
+                    key = (q["var"], q["level"], q.get("ftime"))
+                    q_by_h.setdefault(target_h, {})[key] = q
+
+    downloaded_files: List[str] = []
+    for hr, qd in sorted(q_by_h.items()):
+        p = dm.download_hour_subset(
+            model=base_model,
+            model_cfg=mcfg,
+            date_str=date_str,
+            cycle=cyc_str,
+            forecast_hour=int(hr),
+            queries=list(qd.values()),
+        )
+        downloaded_files.append(str(p))
+    return {"status": "DOWNLOADED", "model": model, "cycle": cycle, "hour": int(hour), "files": downloaded_files}
+
+
+def execute_hour_batch_job(
+    project_root_str: str,
+    model: str,
+    cycle: str,
+    hour: int,
+    layers: List[str],
+    profile: str = "full",
+    mode: str = "full",
+    loop_metas_by_layer: Optional[Dict[str, Dict[str, Any]]] = None,
+    finalize_meta: Optional[Dict[str, Any]] = None,
+    is_final_attempt: bool = True,
+) -> Dict[str, Any]:
+    """Decode once and render ALL layers for one (model, cycle, hour) in a single batch job."""
+    from ..core.config import load_yaml
+    from ..pipeline.latest_runner import run_latest
+
+    project_root = Path(project_root_str)
+    base_model = model.split("/")[0]
+    storm_id = model.split("/", 1)[1] if "/" in model else None
+    try:
+        rep = run_latest(
+            project_root=project_root,
+            models=[base_model],
+            layers=list(layers),
+            mode=mode,
+            profile=profile,
+            hours_override=[int(hour)],
+            cycle_override=cycle,
+            storm_filter=[storm_id] if storm_id else None,
+            no_gif=True,
+            no_video=True,
+            update_pointers=False,
+            progressive=True,
+            in_process=True,
+            skip_lock=True,
+            dry_run=False,
+        )
+        res_list = (rep or {}).get("results") if isinstance(rep, dict) else []
+        by_layer = {str(r.get("layer")): r for r in res_list if isinstance(r, dict)}
+        s3_backend, out_root, _, _ = _get_s3_and_paths(project_root, mode)
+        models_cfg = load_yaml(project_root / "config" / "models.yaml").get("models", {})
+        region = models_cfg.get(base_model, {}).get("default_region", "CONUS_mercator")
+        model_path = _resolve_model_path(model, (finalize_meta or {}).get("expected_spec"))
+
+        for lid in layers:
+            rinfo = by_layer.get(lid, {})
+            rst = str(rinfo.get("status") or "")
+            if rst in ("FAILED", "QC_FAILED", "PAUSED_LOW_DISK"):
+                _record_cycle_failure(finalize_meta, f"{lid}:f{int(hour):03d}:{rst}")
+            elif mode == "full" and s3_backend is not None:
+                rel_png = f"{model_path}/{lid}/{region}/single/{cycle}/f{int(hour):03d}.png"
+                local_png = out_root / rel_png
+                if local_png.exists():
+                    s3_backend.save_artifact(local_png, rel_png, cache_control=s3_backend.cache_control_immutable)
+
+            lmeta = (loop_metas_by_layer or {}).get(lid)
+            if lmeta:
+                try:
+                    _dispatch_immediate_loop(
+                        project_root_str, model, cycle, lid, lmeta, profile, mode, finalize_meta=finalize_meta
+                    )
+                except Exception as exc:
+                    logger.warning("Immediate loop dispatch failed for %s %s %s: %s", model, cycle, lid, exc)
+
+            _tick_cycle_finalize(
+                project_root_str, model, cycle, finalize_meta, profile, mode,
+                decrement=1, task_token=f"frame:{lid}:{int(hour):03d}",
+            )
+        return rep
+    except Exception:
+        if is_final_attempt:
+            for lid in layers:
+                _record_cycle_failure(finalize_meta, f"{lid}:f{int(hour):03d}:EXCEPTION")
+                lmeta = (loop_metas_by_layer or {}).get(lid)
+                if lmeta:
+                    try:
+                        _dispatch_immediate_loop(
+                            project_root_str, model, cycle, lid, lmeta, profile, mode, finalize_meta=finalize_meta
+                        )
+                    except Exception:
+                        pass
+                _tick_cycle_finalize(
+                    project_root_str, model, cycle, finalize_meta, profile, mode,
+                    decrement=1, task_token=f"frame:{lid}:{int(hour):03d}",
+                )
+        raise
+
+
 def execute_frame_job(
     project_root_str: str,
     model: str,
@@ -250,15 +424,18 @@ def execute_frame_job(
     from ..pipeline.latest_runner import run_latest
 
     project_root = Path(project_root_str)
+    base_model = model.split("/")[0]
+    storm_id = model.split("/", 1)[1] if "/" in model else None
     try:
         rep = run_latest(
             project_root=project_root,
-            models=[model],
+            models=[base_model],
             layers=[layer],
             mode=mode,
             profile=profile,
             hours_override=[int(hour)],
             cycle_override=cycle,
+            storm_filter=[storm_id] if storm_id else None,
             no_gif=True,
             no_video=True,
             update_pointers=False,
@@ -276,7 +453,7 @@ def execute_frame_job(
             s3_backend, out_root, _, _ = _get_s3_and_paths(project_root, mode)
             if s3_backend is not None:
                 models_cfg = load_yaml(project_root / "config" / "models.yaml").get("models", {})
-                region = models_cfg.get(model, {}).get("default_region", "CONUS_mercator")
+                region = models_cfg.get(base_model, {}).get("default_region", "CONUS_mercator")
                 model_path = _resolve_model_path(model, (finalize_meta or {}).get("expected_spec"))
                 rel_png = f"{model_path}/{layer}/{region}/single/{cycle}/f{int(hour):03d}.png"
                 local_png = out_root / rel_png
@@ -331,15 +508,18 @@ def execute_loop_job(
     from ..pipeline.latest_runner import run_latest
 
     project_root = Path(project_root_str)
+    base_model = model.split("/")[0]
+    storm_id = model.split("/", 1)[1] if "/" in model else None
     try:
         rep = run_latest(
             project_root=project_root,
-            models=[model],
+            models=[base_model],
             layers=[layer],
             mode=mode,
             profile=profile,
             hours_override=[int(h) for h in hours],
             cycle_override=cycle,
+            storm_filter=[storm_id] if storm_id else None,
             no_gif=False,
             no_video=False,
             update_pointers=False,
@@ -352,7 +532,7 @@ def execute_loop_job(
             s3_backend, out_root, _, _ = _get_s3_and_paths(project_root, mode)
             if s3_backend is not None:
                 models_cfg = load_yaml(project_root / "config" / "models.yaml").get("models", {})
-                region = models_cfg.get(model, {}).get("default_region", "CONUS_mercator")
+                region = models_cfg.get(base_model, {}).get("default_region", "CONUS_mercator")
                 model_path = _resolve_model_path(model, (finalize_meta or {}).get("expected_spec"))
                 base_rel = f"{model_path}/{layer}/{region}"
                 gdir = out_root / base_rel / "gif" / cycle

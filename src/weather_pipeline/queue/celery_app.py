@@ -48,6 +48,78 @@ celery_app.conf.update(
 
 
 @celery_app.task(
+    name="weather_pipeline.execute_download_hour_job",
+    bind=True,
+    autoretry_for=(Exception,),
+    retry_backoff=True,
+    retry_backoff_max=300,
+    retry_jitter=True,
+    max_retries=5,
+)
+def task_execute_download_hour_job(
+    self: Any,
+    project_root_str: str,
+    model: str,
+    cycle: str,
+    hour: int,
+    layers: List[str],
+    profile: str = "full",
+    mode: str = "full",
+) -> Dict[str, Any]:
+    """Celery task wrapping execute_download_hour_job on the download queue."""
+    from .tasks import execute_download_hour_job
+
+    return execute_download_hour_job(
+        project_root_str=project_root_str,
+        model=model,
+        cycle=cycle,
+        hour=hour,
+        layers=layers,
+        profile=profile,
+        mode=mode,
+    )
+
+
+@celery_app.task(
+    name="weather_pipeline.execute_hour_batch_job",
+    bind=True,
+    autoretry_for=(Exception,),
+    retry_backoff=True,
+    retry_backoff_max=300,
+    retry_jitter=True,
+    max_retries=5,
+)
+def task_execute_hour_batch_job(
+    self: Any,
+    project_root_str: str,
+    model: str,
+    cycle: str,
+    hour: int,
+    layers: List[str],
+    profile: str = "full",
+    mode: str = "full",
+    loop_metas_by_layer: Optional[Dict[str, Dict[str, Any]]] = None,
+    finalize_meta: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Celery task wrapping execute_hour_batch_job (decode once, render all layers)."""
+    from .tasks import execute_hour_batch_job
+
+    is_final = bool(getattr(self.request, "retries", 0) >= int(getattr(self, "max_retries", 0)))
+    return execute_hour_batch_job(
+        project_root_str=project_root_str,
+        model=model,
+        cycle=cycle,
+        hour=hour,
+        layers=layers,
+        profile=profile,
+        mode=mode,
+        loop_metas_by_layer=loop_metas_by_layer,
+        finalize_meta=finalize_meta,
+        is_final_attempt=is_final,
+    )
+
+
+@celery_app.task(
     name="weather_pipeline.execute_frame_job",
     bind=True,
     autoretry_for=(Exception,),

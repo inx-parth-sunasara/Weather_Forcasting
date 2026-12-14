@@ -404,6 +404,26 @@ models:
         - 30
         - 36
         - 48
+      '01': {}
+      '02': {}
+      '03': {}
+      '04': {}
+      '05': {}
+      '07': {}
+      '08': {}
+      '09': {}
+      '10': {}
+      '11': {}
+      '13': {}
+      '14': {}
+      '15': {}
+      '16': {}
+      '17': {}
+      '19': {}
+      '20': {}
+      '21': {}
+      '22': {}
+      '23': {}
     file_patterns:
       grib: hrrr.{date}/conus/hrrr.t{cycle}z.wrfsfcf{hour:02d}.grib2
       index: hrrr.{date}/conus/hrrr.t{cycle}z.wrfsfcf{hour:02d}.grib2.idx
