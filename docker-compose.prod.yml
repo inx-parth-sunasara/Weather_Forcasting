@@ -1,0 +1,140 @@
+# =============================================================================
+# Spartan Weather Pipeline - Production Docker Compose (IONOS XL: 4 vCPU, 8 GB RAM)
+#
+# First-time deploy steps on IONOS server:
+#   1. Install Docker & Docker Compose v2, and mount fast local SSD scratch (e.g. /var/lib/spartan-weather/data).
+#   2. Clone repo and checkout production branch.
+#   3. Copy env template and fill in real AWS S3 / bucket / scratch values:
+#        cp .env.example .env
+#        chmod 600 .env
+#      (Leave AWS_ENDPOINT_URL empty for real AWS S3; set S3_EXPIRE_MODE=tag only after
+#       DevOps applies deploy/s3_lifecycle.json to the bucket.)
+#   4. Build images and run preflight config/S3/Redis/disk check:
+#        docker compose -f docker-compose.prod.yml build
+#        docker compose -f docker-compose.prod.yml up -d redis
+#        docker compose -f docker-compose.prod.yml run --rm scheduler python scripts/check_config.py
+#   5. Start all services:
+#        docker compose -f docker-compose.prod.yml up -d
+#   6. Monitor logs & container memory:
+#        docker compose -f docker-compose.prod.yml ps
+#        docker stats --no-stream
+# =============================================================================
+
+x-logging: &default-logging
+  driver: "json-file"
+  options:
+    max-size: "25m"
+    max-file: "5"
+
+x-common-env: &common-env
+  env_file:
+    - path: .env
+      required: false
+  environment:
+    STORAGE_BACKEND: ${STORAGE_BACKEND:-s3}
+    QUEUE_BACKEND: celery
+    CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/0}
+    S3_BUCKET: ${S3_BUCKET}
+    S3_PREFIX: ${S3_PREFIX:-weather-output}
+    AWS_REGION: ${AWS_REGION:-us-east-1}
+    AWS_ENDPOINT_URL: ${AWS_ENDPOINT_URL:-}
+    AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+    AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+    PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+    S3_KEEP_RUNS: ${S3_KEEP_RUNS:-12}
+    S3_EXPIRE_MODE: ${S3_EXPIRE_MODE:-none}
+    SCRATCH_DIR: /app/data
+    RAW_MAX_AGE_HOURS: ${RAW_MAX_AGE_HOURS:-2}
+    MIN_FREE_DISK_GB: ${MIN_FREE_DISK_GB:-5.0}
+    CELERY_CONCURRENCY: ${CELERY_CONCURRENCY:-3}
+    TZ: ${TZ:-UTC}
+    LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    MPLCONFIGDIR: /app/.mplconfig
+    XDG_CACHE_HOME: /app/.cache
+    XDG_DATA_HOME: /app/.local-share
+    CARTOPY_DATA_DIR: /app/.local-share/cartopy
+
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    mem_limit: ${REDIS_MEM_LIMIT:-384m}
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    logging: *default-logging
+
+  scheduler:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    mem_limit: ${SCHEDULER_MEM_LIMIT:-768m}
+    <<: *common-env
+    depends_on:
+      redis:
+        condition: service_healthy
+    volumes:
+      - ${SCRATCH_DIR:-./data}:/app/data
+      - ./config:/app/config:ro
+    entrypoint: ["python", "scripts/run_scheduler.py"]
+    command: ["--loop", "--profile", "full", "--mode", "full"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, redis; r=redis.from_url(os.environ.get('CELERY_BROKER_URL','redis://redis:6379/0')); assert r.ping()"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    logging: *default-logging
+
+  download-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    mem_limit: ${DOWNLOAD_WORKER_MEM_LIMIT:-1024m}
+    <<: *common-env
+    depends_on:
+      redis:
+        condition: service_healthy
+    volumes:
+      - ${SCRATCH_DIR:-./data}:/app/data
+      - ./config:/app/config:ro
+    entrypoint: ["sh", "-c", "exec celery -A weather_pipeline.queue.celery_app:celery_app worker -Q download -l info --concurrency=2 -n download@%h"]
+    healthcheck:
+      test: ["CMD", "celery", "-A", "weather_pipeline.queue.celery_app:celery_app", "inspect", "ping", "-d", "download@$$HOSTNAME"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 30s
+    logging: *default-logging
+
+  render-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    mem_limit: ${RENDER_WORKER_MEM_LIMIT:-3584m}
+    <<: *common-env
+    depends_on:
+      redis:
+        condition: service_healthy
+    volumes:
+      - ${SCRATCH_DIR:-./data}:/app/data
+      - ./config:/app/config:ro
+    entrypoint: ["sh", "-c", "exec celery -A weather_pipeline.queue.celery_app:celery_app worker -Q render,loop -l info --concurrency=${CELERY_CONCURRENCY:-3} -n render@%h"]
+    healthcheck:
+      test: ["CMD", "celery", "-A", "weather_pipeline.queue.celery_app:celery_app", "inspect", "ping", "-d", "render@$$HOSTNAME"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 30s
+    logging: *default-logging
+
+volumes:
+  redis-data:
