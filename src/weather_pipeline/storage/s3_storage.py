@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import mimetypes
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from .base import BaseStorageBackend
 from ..core.exceptions import StorageError
@@ -121,48 +123,160 @@ class S3StorageBackend(BaseStorageBackend):
         asset_rel_paths: Sequence[str],
         manifest_rel_path: Optional[str] = None,
         pointer_rel_paths: Sequence[str] = (),
+        max_retries: int = 3,
+        backoff_base_s: float = 1.0,
+        verify: bool = True,
     ) -> List[str]:
-        """Upload run artifacts in strict order: assets (immutable) -> manifest (immutable) -> pointers (60s)."""
-        uploaded: List[str] = []
-        assets = [p for p in asset_rel_paths if (local_output_root / p).exists()]
-        if assets:
-            if self.upload_workers > 1 and len(assets) > 1:
-                with ThreadPoolExecutor(max_workers=min(self.upload_workers, len(assets))) as pool:
-                    futs = [
-                        pool.submit(
-                            self.save_artifact,
-                            local_output_root / rel,
-                            rel,
-                            self.cache_control_immutable,
-                        )
-                        for rel in assets
-                    ]
-                    uploaded.extend(f.result() for f in futs)
-            else:
-                for rel in assets:
-                    uploaded.append(
-                        self.save_artifact(local_output_root / rel, rel, cache_control=self.cache_control_immutable)
-                    )
+        """Upload run artifacts in strict order with count+size verification and retry/backoff.
 
+        Order:
+          1. Upload assets (PNG/GIF/MP4) + manifest.json
+          2. Verify every uploaded asset + manifest on S3 (count + byte size)
+          3. Upload pointer files (runs.json, latest.json, runs_index.json) and verify them
+        If any upload or verification fails after retries, raises StorageError without
+        updating pointer files (latest.json).
+        """
+        assets = [p for p in asset_rel_paths if (local_output_root / p).exists()]
+        data_rels = list(assets)
         if manifest_rel_path and (local_output_root / manifest_rel_path).exists():
-            uploaded.append(
-                self.save_artifact(
-                    local_output_root / manifest_rel_path,
-                    manifest_rel_path,
+            data_rels.append(manifest_rel_path)
+
+        uploaded: List[str] = []
+        if data_rels:
+            uploaded.extend(
+                self._upload_and_verify_batch(
+                    local_output_root=local_output_root,
+                    rel_paths=data_rels,
                     cache_control=self.cache_control_immutable,
+                    max_retries=max_retries,
+                    backoff_base_s=backoff_base_s,
+                    verify=verify,
                 )
             )
 
-        for ptr_rel in pointer_rel_paths:
-            if (local_output_root / ptr_rel).exists():
-                uploaded.append(
-                    self.save_artifact(
-                        local_output_root / ptr_rel,
-                        ptr_rel,
-                        cache_control=self.cache_control_pointer,
-                    )
+        ptr_rels = [p for p in pointer_rel_paths if (local_output_root / p).exists()]
+        if ptr_rels:
+            uploaded.extend(
+                self._upload_and_verify_batch(
+                    local_output_root=local_output_root,
+                    rel_paths=ptr_rels,
+                    cache_control=self.cache_control_pointer,
+                    max_retries=max_retries,
+                    backoff_base_s=backoff_base_s,
+                    verify=verify,
+                    parallel=False,
                 )
+            )
         return uploaded
+
+    def _upload_and_verify_batch(
+        self,
+        local_output_root: Path,
+        rel_paths: Sequence[str],
+        cache_control: str,
+        max_retries: int = 3,
+        backoff_base_s: float = 1.0,
+        verify: bool = True,
+        parallel: bool = True,
+    ) -> List[str]:
+        attempts = max(1, int(max_retries))
+        last_exc: Optional[Exception] = None
+        for attempt in range(1, attempts + 1):
+            try:
+                batch_uploaded: List[str] = []
+                if parallel and self.upload_workers > 1 and len(rel_paths) > 1:
+                    with ThreadPoolExecutor(max_workers=min(self.upload_workers, len(rel_paths))) as pool:
+                        futs = [
+                            pool.submit(
+                                self.save_artifact,
+                                local_output_root / rel,
+                                rel,
+                                cache_control,
+                            )
+                            for rel in rel_paths
+                        ]
+                        batch_uploaded.extend(f.result() for f in futs)
+                else:
+                    for rel in rel_paths:
+                        batch_uploaded.append(
+                            self.save_artifact(local_output_root / rel, rel, cache_control=cache_control)
+                        )
+                if verify:
+                    self.verify_uploaded_objects(local_output_root, rel_paths)
+                return batch_uploaded
+            except Exception as exc:
+                last_exc = exc
+                if attempt < attempts and backoff_base_s > 0:
+                    time.sleep(backoff_base_s * (2 ** (attempt - 1)))
+        raise StorageError(f"S3 upload/verify failed after {attempts} attempt(s): {last_exc}") from last_exc
+
+    def verify_uploaded_objects(self, local_output_root: Path, rel_paths: Sequence[str]) -> Tuple[int, int]:
+        """Verify every object exists on S3 and its ContentLength matches local file size."""
+        client = self._get_client()
+        verified_count = 0
+        total_bytes = 0
+        for rel in rel_paths:
+            local_file = local_output_root / rel
+            if not local_file.exists():
+                raise StorageError(f"Cannot verify missing local file: {local_file}")
+            expected_size = local_file.stat().st_size
+            key = self.build_key(rel)
+            try:
+                head = client.head_object(Bucket=self.bucket_name, Key=key)
+            except Exception as exc:
+                raise StorageError(f"Verification head_object failed for s3://{self.bucket_name}/{key}: {exc}") from exc
+            remote_size = int(head.get("ContentLength", -1))
+            if remote_size != expected_size:
+                raise StorageError(
+                    f"Size mismatch for s3://{self.bucket_name}/{key}: remote={remote_size} != local={expected_size}"
+                )
+            verified_count += 1
+            total_bytes += remote_size
+        if verified_count != len(rel_paths):
+            raise StorageError(f"Object count mismatch: verified={verified_count} != expected={len(rel_paths)}")
+        return verified_count, total_bytes
+
+    def get_object_bytes(self, relative_destination: str) -> Optional[bytes]:
+        key = self.build_key(relative_destination)
+        try:
+            client = self._get_client()
+            resp = client.get_object(Bucket=self.bucket_name, Key=key)
+            return resp["Body"].read()
+        except Exception:
+            return None
+
+    def get_json(self, relative_destination: str) -> Optional[Dict[str, Any]]:
+        raw = self.get_object_bytes(relative_destination)
+        if raw is None:
+            return None
+        try:
+            data = json.loads(raw.decode("utf-8"))
+            return data if isinstance(data, dict) else None
+        except Exception:
+            return None
+
+    def put_json(
+        self,
+        relative_destination: str,
+        payload: Dict[str, Any],
+        cache_control: Optional[str] = None,
+    ) -> str:
+        key = self.build_key(relative_destination)
+        body = json.dumps(payload, indent=2).encode("utf-8")
+        try:
+            client = self._get_client()
+            kwargs: Dict[str, Any] = {
+                "Bucket": self.bucket_name,
+                "Key": key,
+                "Body": body,
+                "ContentType": "application/json",
+            }
+            if cache_control:
+                kwargs["CacheControl"] = cache_control
+            client.put_object(**kwargs)
+            return f"s3://{self.bucket_name}/{key}"
+        except Exception as exc:
+            raise StorageError(f"Failed uploading JSON to s3://{self.bucket_name}/{key}: {exc}") from exc
 
     def stage_raw_files(
         self,

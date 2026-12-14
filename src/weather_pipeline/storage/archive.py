@@ -278,13 +278,16 @@ class ArchiveManager:
                         if archive_fn is not None:
                             archive_fn(model, cid, src_files, yyyy, mm, dd)
                         elif s3_backend is not None:
+                            # Verified S3 publication counts as archive copy; only upload if not already published.
                             for src_f, rel in src_files:
-                                s3_backend.save_artifact(
-                                    src_f,
-                                    f"{model}/{yyyy}/{mm}/{dd}/{rel.as_posix()}",
-                                    cache_control=s3_backend.cache_control_immutable,
-                                    prefix_override="archive",
-                                )
+                                published_rel = f"{model}/{rel.as_posix()}"
+                                if not s3_backend.exists(published_rel):
+                                    s3_backend.save_artifact(
+                                        src_f,
+                                        f"{model}/{yyyy}/{mm}/{dd}/{rel.as_posix()}",
+                                        cache_control=s3_backend.cache_control_immutable,
+                                        prefix_override="archive",
+                                    )
                         else:
                             dest_base = archive_root / model / yyyy / mm / dd / cid
                             copied: List[Path] = []
@@ -338,8 +341,16 @@ class ArchiveManager:
                 "archive_failed": failed_arch,
             }
 
-        # Raw GRIB cleanup older than raw_grib_keep_hours
-        keep_raw_h = float((retention_cfg or {}).get("raw_grib_keep_hours", 48))
+        # Raw GRIB cleanup older than configured RAW_MAX_AGE_HOURS / raw_grib_keep_hours
+        from ..core.config import get_runtime_env_config
+
+        env_cfg = get_runtime_env_config(settings_cfg)
+        if os.environ.get("RAW_MAX_AGE_HOURS") is not None:
+            keep_raw_h = env_cfg.raw_max_age_hours
+        elif retention_cfg and "raw_grib_keep_hours" in retention_cfg:
+            keep_raw_h = max(0.0, float(retention_cfg["raw_grib_keep_hours"]))
+        else:
+            keep_raw_h = env_cfg.raw_max_age_hours
         raw_cutoff = now.timestamp() - keep_raw_h * 3600.0
         if raw_root.exists():
             for p in raw_root.rglob("*"):
@@ -356,3 +367,52 @@ class ArchiveManager:
                     )
 
         return report
+
+    @staticmethod
+    def cleanup_verified_s3_cycle_local(
+        output_root: Path,
+        raw_root: Path,
+        model_path: str,
+        run_id: str,
+        raw_files: Optional[Sequence[Path]] = None,
+    ) -> Dict[str, int]:
+        """Delete local outputs and raw GRIB/.idx files for a cycle AFTER S3 verification succeeds.
+
+        Safety guard: only deletes strictly inside output_root/<model_path> and raw_root;
+        never touches data/reference or data/review.
+        """
+        out_deleted = 0
+        raw_deleted = 0
+        resolved_out = output_root.resolve()
+        resolved_raw = raw_root.resolve()
+        for protected_name in ("reference", "review"):
+            if resolved_out.name == protected_name or resolved_raw.name == protected_name:
+                raise ValueError(f"Refusing to delete inside protected directory: {protected_name}")
+
+        model_out = (output_root / model_path).resolve()
+        if model_out.is_dir() and resolved_out in model_out.parents:
+            for cdir in list(model_out.rglob(run_id)):
+                if not cdir.is_dir():
+                    continue
+                if cdir.parent.name not in ("single", "gif", "video"):
+                    continue
+                resolved_cdir = cdir.resolve()
+                if resolved_out not in resolved_cdir.parents:
+                    continue
+                file_cnt = sum(1 for f in resolved_cdir.rglob("*") if f.is_file())
+                shutil.rmtree(resolved_cdir, ignore_errors=True)
+                out_deleted += file_cnt
+
+        if raw_files:
+            for rf in raw_files:
+                rp = Path(rf).resolve()
+                if "hafs_samples" in rp.parts or resolved_raw not in rp.parents:
+                    continue
+                if rp.is_file():
+                    rp.unlink(missing_ok=True)
+                    raw_deleted += 1
+                idx_p = Path(f"{rp}.idx")
+                if idx_p.is_file() and resolved_raw in idx_p.resolve().parents:
+                    idx_p.unlink(missing_ok=True)
+                    raw_deleted += 1
+        return {"output_files_deleted": out_deleted, "raw_files_deleted": raw_deleted}

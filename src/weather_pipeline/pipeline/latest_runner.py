@@ -504,13 +504,23 @@ def resolve_latest_complete_cycle(
     raise SourceUnavailableError(f"No complete cycle found for {model} in last {lookback_days} days")
 
 
-def read_old_latest_cycle(output_root: Path, model: str, layer_id: str, region: str) -> str:
+def read_old_latest_cycle(
+    output_root: Path,
+    model: str,
+    layer_id: str,
+    region: str,
+    s3_backend: Optional[S3StorageBackend] = None,
+) -> str:
     ptr = output_root / model / layer_id / region / "single" / "latest.json"
     if ptr.exists():
         try:
             return str(json.loads(ptr.read_text(encoding="utf-8")).get("run_id", "none"))
         except Exception:
             pass
+    if s3_backend is not None:
+        s3_ptr = s3_backend.get_json(f"{model}/{layer_id}/{region}/single/latest.json")
+        if s3_ptr and s3_ptr.get("run_id"):
+            return str(s3_ptr["run_id"])
     sroot = output_root / model / layer_id / region / "single"
     if sroot.exists():
         dirs = sorted(d.name for d in sroot.iterdir() if d.is_dir())
@@ -526,11 +536,22 @@ def is_cycle_already_passed(
     region: str,
     run_id: str,
     expected_frames: int,
+    s3_backend: Optional[S3StorageBackend] = None,
 ) -> bool:
-    """Return True if run_id already has all frames + passed manifest QC on disk."""
+    """Return True if run_id already has all frames + passed manifest QC on disk or S3."""
     sdir = output_root / model / layer_id / region / "single" / run_id
     mpath = sdir / "manifest.json"
     if not mpath.exists():
+        if s3_backend is not None:
+            s3_mdata = s3_backend.get_json(f"{model}/{layer_id}/{region}/single/{run_id}/manifest.json")
+            if s3_mdata:
+                summ = s3_mdata.get("summary", s3_mdata)
+                if (
+                    int(summ.get("frames_succeeded", 0)) == expected_frames
+                    and int(summ.get("frames_failed", 0)) == 0
+                    and summ.get("qc_passed") is True
+                ):
+                    return True
         return False
     try:
         mdata = json.loads(mpath.read_text(encoding="utf-8"))
@@ -836,8 +857,15 @@ def update_pointers_if_valid(
     tmp_m.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     os.replace(tmp_m, mpath)
 
-    old_cycle = read_old_latest_cycle(output_root, model, layer_id, region)
+    old_cycle = read_old_latest_cycle(output_root, model, layer_id, region, s3_backend=s3_backend)
     should_advance = qc_passed and (old_cycle == "none" or run_id >= old_cycle)
+
+    # Snapshot existing local latest.json pointers so S3 upload/verify failure never leaves them mutated.
+    pointer_backups: Dict[Path, Optional[bytes]] = {}
+    if s3_backend is not None and qc_passed and should_advance:
+        for pdir_name in ("single", "gif", "video"):
+            pfile = output_root / model / layer_id / region / pdir_name / "latest.json"
+            pointer_backups[pfile] = pfile.read_bytes() if pfile.exists() else None
 
     if should_advance:
         LocalStorageBackend.write_latest_pointer(
@@ -920,12 +948,20 @@ def update_pointers_if_valid(
             ptr_rels.append(f"{base_rel}/video/runs.json")
             if should_advance:
                 ptr_rels.append(f"{base_rel}/video/latest.json")
-        s3_backend.publish_run(
-            local_output_root=output_root,
-            asset_rel_paths=asset_rels,
-            manifest_rel_path=manifest_rel,
-            pointer_rel_paths=ptr_rels,
-        )
+        try:
+            s3_backend.publish_run(
+                local_output_root=output_root,
+                asset_rel_paths=asset_rels,
+                manifest_rel_path=manifest_rel,
+                pointer_rel_paths=ptr_rels,
+            )
+        except Exception:
+            for pfile, prev_bytes in pointer_backups.items():
+                if prev_bytes is None:
+                    pfile.unlink(missing_ok=True)
+                else:
+                    pfile.write_bytes(prev_bytes)
+            raise
     return should_advance
 
 
@@ -1742,13 +1778,16 @@ def run_latest(
         if not dry_run and not in_process and "CONUS_mercator" in settings.regions:
             from ..visualization.fast_renderer import verify_projection_and_overlays
             verify_projection_and_overlays(settings.regions)
+        from ..core.config import get_runtime_env_config
+        env_cfg = get_runtime_env_config(raw_settings_cfg, project_root=project_root)
+        scratch_dir = env_cfg.scratch_dir
         if output_root is not None:
             eff_output_root = Path(output_root)
         elif mode == "verify":
             eff_output_root = project_root / "data" / "review"
         else:
-            eff_output_root = project_root / "data" / "output"
-        raw_dir = Path(raw_cache_dir) if raw_cache_dir is not None else (project_root / "data" / "raw")
+            eff_output_root = scratch_dir / "output"
+        raw_dir = Path(raw_cache_dir) if raw_cache_dir is not None else (scratch_dir / "raw")
 
         pcfg = settings.app.get("pipeline", {})
         eff_workers = int(workers if workers is not None else pcfg.get("max_concurrent_workers", 4))
@@ -1763,8 +1802,15 @@ def run_latest(
         backoff_factor = float(pcfg.get("backoff_factor", 2.0))
         req_timeout = int(pcfg.get("request_timeout_seconds", 90))
 
-        disk = shutil.disk_usage(project_root)
+        disk_check_path = scratch_dir if scratch_dir.exists() else project_root
+        disk = shutil.disk_usage(disk_check_path)
         free_gb = disk.free / (1024 ** 3)
+        low_disk_paused = (not dry_run) and (mode == "full") and (free_gb < env_cfg.min_free_disk_gb)
+        if low_disk_paused:
+            logger.error(
+                "Low disk space on %s: %.2f GiB < %.2f GiB (MIN_FREE_DISK_GB); pausing new downloads",
+                disk_check_path, free_gb, env_cfg.min_free_disk_gb,
+            )
         retention_cfg = (yaml.safe_load((project_root / "config" / "models.yaml").read_text(encoding="utf-8")) or {}).get("retention", {})
         ret_preview = RetentionManager.cleanup_outputs(eff_output_root, retention_cfg, dry_run=True)
         s3_backend = _get_cached_s3_backend(raw_settings_cfg) if (mode == "full" and not dry_run) else None
@@ -1888,23 +1934,46 @@ def run_latest(
                             continue
                         if hours_override is not None:
                             sdir_chk = eff_output_root / model_path / lid / region / "single" / run_id
-                            already_done = bool(hrs) and all(
-                                (sdir_chk / f"f{hh:03d}.png").exists() and validate_single_frame(sdir_chk / f"f{hh:03d}.png")
-                                for hh in hrs
+                            already_done = bool(hrs) and (
+                                all(
+                                    (sdir_chk / f"f{hh:03d}.png").exists() and validate_single_frame(sdir_chk / f"f{hh:03d}.png")
+                                    for hh in hrs
+                                )
+                                or (
+                                    s3_backend is not None
+                                    and (
+                                        is_cycle_already_passed(
+                                            eff_output_root, model_path, lid, region, run_id, len(hrs), s3_backend=s3_backend
+                                        )
+                                        or all(
+                                            s3_backend.exists(f"{model_path}/{lid}/{region}/single/{run_id}/f{hh:03d}.png")
+                                            for hh in hrs
+                                        )
+                                    )
+                                )
                             )
                         else:
-                            already_done = is_cycle_already_passed(eff_output_root, model_path, lid, region, run_id, len(hrs))
+                            already_done = is_cycle_already_passed(
+                                eff_output_root, model_path, lid, region, run_id, len(hrs), s3_backend=s3_backend
+                            )
                         if already_done:
-                            if update_pointers and (old_cyc == "none" or run_id > old_cyc):
+                            if update_pointers and (old_cyc == "none" or run_id > old_cyc) and (eff_output_root / model_path / lid / region / "single" / run_id / "manifest.json").exists():
                                 if not dry_run:
                                     sdir = eff_output_root / model_path / lid / region / "single" / run_id
                                     mdata = json.loads((sdir / "manifest.json").read_text())
                                     gnames = [s.get("selected_file") or s.get("file", f"{lid}_{s['segment']}.gif") for s in mdata.get("summary", {}).get("segments", [])]
-                                    update_pointers_if_valid(eff_output_root, model_path, lid, region, run_id, [f"f{h:03d}.png" for h in hrs], gnames, mdata, True)
+                                    update_pointers_if_valid(eff_output_root, model_path, lid, region, run_id, [f"f{h:03d}.png" for h in hrs], gnames, mdata, True, s3_backend=s3_backend)
                             results.append({
                                 "model": model, "layer": lid, "old_cycle": old_cyc, "new_cycle": run_id,
                                 "storm_id": storm_id,
                                 "status": "SKIPPED (already passed)", "reason": "", "dl_s": 0.0, "ren_s": 0.0, "gif_s": 0.0,
+                            })
+                        elif low_disk_paused:
+                            results.append({
+                                "model": model, "layer": lid, "old_cycle": old_cyc, "new_cycle": run_id,
+                                "storm_id": storm_id,
+                                "status": "PAUSED_LOW_DISK", "reason": f"free_gb={free_gb:.2f} < min={env_cfg.min_free_disk_gb:.2f}",
+                                "dl_s": 0.0, "ren_s": 0.0, "gif_s": 0.0,
                             })
                         else:
                             pending_layers.append(lid)
@@ -2208,12 +2277,17 @@ def run_latest(
                 (st["sdir"] / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
                 status_str = "PARTIAL"
             elif update_pointers:
-                advanced = update_pointers_if_valid(
-                    eff_output_root, model_path, lid, st["region"], st["run_id"],
-                    [f.name for f in frames], gif_names, manifest, all_qc_passed,
-                    s3_backend=s3_backend, video_names=video_names,
-                )
-                status_str = "UPDATED" if advanced else ("QC_FAILED" if not all_qc_passed else "KEPT_NEWER")
+                try:
+                    advanced = update_pointers_if_valid(
+                        eff_output_root, model_path, lid, st["region"], st["run_id"],
+                        [f.name for f in frames], gif_names, manifest, all_qc_passed,
+                        s3_backend=s3_backend, video_names=video_names,
+                    )
+                    status_str = "UPDATED" if advanced else ("QC_FAILED" if not all_qc_passed else "KEPT_NEWER")
+                except StorageError as s3_exc:
+                    logger.error("S3 publish/verify failed for %s.%s %s: %s", model_name, lid, st["run_id"], s3_exc)
+                    status_str = "S3_UPLOAD_FAILED"
+                    all_qc_passed = False
             else:
                 (st["sdir"] / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
                 status_str = "VERIFIED (review)" if all_qc_passed else "QC_FAILED"
@@ -2418,6 +2492,29 @@ def run_latest(
             # Final pass in case any zero-hour edge layer needs finalization
             for lk in list(layer_states):
                 _maybe_finalize_layer(lk)
+
+        if not dry_run and mode == "full" and s3_backend is not None and update_pointers:
+            for ctx_key, ctx in model_contexts.items():
+                ctx_model = ctx["model"]
+                ctx_storm = ctx.get("storm_id")
+                ctx_run = ctx["run_id"]
+                ctx_res = [
+                    r for r in results
+                    if r["model"] == ctx_model
+                    and r.get("storm_id") == ctx_storm
+                    and r["new_cycle"] == ctx_run
+                ]
+                if ctx_res and all(
+                    r["status"] in ("UPDATED", "KEPT_NEWER", "SKIPPED (already passed)")
+                    for r in ctx_res
+                ):
+                    ArchiveManager.cleanup_verified_s3_cycle_local(
+                        output_root=eff_output_root,
+                        raw_root=raw_dir,
+                        model_path=ctx["model_path"],
+                        run_id=ctx_run,
+                        raw_files=list(ctx["downloaded"].values()),
+                    )
 
         if not dry_run and mode == "full" and settings.app.get("viewer", {}).get("interactive", False):
             from ..outputs.demo_viewer import write_demo_viewer

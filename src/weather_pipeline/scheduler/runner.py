@@ -243,13 +243,20 @@ class SchedulerRunner:
         lookback = max(1, backfill_n)
         max_attempts = int(self.sched_cfg.get("retry_max_attempts", 5))
         backoff_mins = list(self.sched_cfg.get("retry_backoff_min", [1, 2, 5, 10, 20]))
-        out_root = Path(self.settings_cfg.get("storage", {}).get("local_base_path", "./data/output"))
-        if not out_root.is_absolute():
-            out_root = self.project_root / out_root
-        arch_root = Path(self.settings_cfg.get("archive", {}).get("local_base_path", "./data/archive"))
-        if not arch_root.is_absolute():
-            arch_root = self.project_root / arch_root
-        raw_root = self.project_root / "data" / "raw"
+        from ..core.config import get_runtime_env_config
+        env_cfg = get_runtime_env_config(self.settings_cfg, project_root=self.project_root)
+        if os.environ.get("SCRATCH_DIR"):
+            out_root = env_cfg.scratch_dir / "output"
+            arch_root = env_cfg.scratch_dir / "archive"
+            raw_root = env_cfg.scratch_dir / "raw"
+        else:
+            out_root = Path(self.settings_cfg.get("storage", {}).get("local_base_path", "./data/output"))
+            if not out_root.is_absolute():
+                out_root = self.project_root / out_root
+            arch_root = Path(self.settings_cfg.get("archive", {}).get("local_base_path", "./data/archive"))
+            if not arch_root.is_absolute():
+                arch_root = self.project_root / arch_root
+            raw_root = self.project_root / "data" / "raw"
 
         from ..storage.archive import ArchiveManager, write_model_runs_index
         from ..storage.s3_storage import build_s3_backend_from_settings
@@ -265,6 +272,19 @@ class SchedulerRunner:
             )
 
         summary: Dict[str, Any] = {"ts": now_dt.isoformat(), "models": {}, "pruned": []}
+
+        if not dry_run and mode == "full":
+            disk_path = env_cfg.scratch_dir if env_cfg.scratch_dir.exists() else self.project_root
+            free_gb = shutil.disk_usage(disk_path).free / (1024 ** 3)
+            if free_gb < env_cfg.min_free_disk_gb:
+                JsonLineLogger.emit(
+                    event="low_disk_pause",
+                    level="ERROR",
+                    now_dt=now_dt,
+                    extra={"free_gb": round(free_gb, 2), "min_free_disk_gb": env_cfg.min_free_disk_gb, "path": str(disk_path)},
+                )
+                summary["paused_low_disk"] = True
+                return summary
 
         for model in target_models:
             mcfg = self.models_cfg.get(model)
@@ -452,6 +472,13 @@ class SchedulerRunner:
                         if self.settings_cfg.get("viewer", {}).get("interactive", False):
                             from ..outputs.demo_viewer import write_demo_viewer
                             write_demo_viewer(out_root, self.project_root, s3_backend=s3_backend)
+                        if s3_backend is not None:
+                            ArchiveManager.cleanup_verified_s3_cycle_local(
+                                output_root=out_root,
+                                raw_root=raw_root,
+                                model_path=model,
+                                run_id=cyc_id,
+                            )
                     JsonLineLogger.emit(
                         event="cycle_complete_published",
                         model=model,
@@ -494,13 +521,20 @@ class SchedulerRunner:
         lookback = max(1, int(os.environ.get("BACKFILL_CYCLES", lc_cfg.get("backfill_cycles", 1))))
         max_attempts = int(self.sched_cfg.get("retry_max_attempts", 5))
 
-        out_root = Path(self.settings_cfg.get("storage", {}).get("local_base_path", "./data/output"))
-        if not out_root.is_absolute():
-            out_root = self.project_root / out_root
-        arch_root = Path(self.settings_cfg.get("archive", {}).get("local_base_path", "./data/archive"))
-        if not arch_root.is_absolute():
-            arch_root = self.project_root / arch_root
-        raw_root = self.project_root / "data" / "raw"
+        from ..core.config import get_runtime_env_config
+        env_cfg = get_runtime_env_config(self.settings_cfg, project_root=self.project_root)
+        if os.environ.get("SCRATCH_DIR"):
+            out_root = env_cfg.scratch_dir / "output"
+            arch_root = env_cfg.scratch_dir / "archive"
+            raw_root = env_cfg.scratch_dir / "raw"
+        else:
+            out_root = Path(self.settings_cfg.get("storage", {}).get("local_base_path", "./data/output"))
+            if not out_root.is_absolute():
+                out_root = self.project_root / out_root
+            arch_root = Path(self.settings_cfg.get("archive", {}).get("local_base_path", "./data/archive"))
+            if not arch_root.is_absolute():
+                arch_root = self.project_root / arch_root
+            raw_root = self.project_root / "data" / "raw"
         s3_backend = None if dry_run else build_s3_backend_from_settings(self.settings_cfg)
         models_doc = yaml.safe_load((self.project_root / "config" / "models.yaml").read_text(encoding="utf-8")) or {}
         retention_cfg = models_doc.get("retention", {})
