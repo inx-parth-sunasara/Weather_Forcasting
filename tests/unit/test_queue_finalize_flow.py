@@ -235,22 +235,22 @@ def test_failed_frame_keeps_latest_unchanged_and_midcycle_restart_resumes_only_m
         for h in hours:
             execute_frame_job(str(repo), "hrrr", cycle, h, lid, loop_meta=loop_metas[lid], finalize_meta=finalize_meta)
 
-    # latest.json must remain at 20261213_18z, and local files must NOT be deleted
+    # Complete layer (temperature_2m) IS published (partial finalize), failed layer (precip_1h) stays at 20261213_18z
+    assert backend.get_json("hrrr/temperature_2m/CONUS_hrrr/single/latest.json")["run_id"] == cycle
     assert backend.get_json("hrrr/precip_1h/CONUS_hrrr/single/latest.json")["run_id"] == "20261213_18z"
     assert (scratch / "raw" / "hrrr" / "20261214" / "00" / "hrrr.t00z.wrfsfcf00.grib2").exists()
     assert (scratch / "output" / "hrrr" / "temperature_2m" / "CONUS_hrrr" / "single" / cycle / "f000.png").exists()
 
-    # Mid-cycle restart check: temperature_2m has manifest on S3, but finalize did NOT succeed -> NOT treated as done
+    # Mid-cycle restart check: precip_1h did NOT finalize -> NOT treated as done; temperature_2m IS done
     assert is_cycle_already_passed(
         scratch / "output", "hrrr", "precip_1h", "CONUS_hrrr", cycle, 3, s3_backend=backend
     ) is False
-    # Even if local manifest were removed, S3 without runs_index/latest for this cycle must return False
     t2m_manifest = scratch / "output" / "hrrr" / "temperature_2m" / "CONUS_hrrr" / "single" / cycle / "manifest.json"
     saved_manifest = t2m_manifest.read_bytes()
     t2m_manifest.unlink()
     assert is_cycle_already_passed(
         scratch / "output", "hrrr", "temperature_2m", "CONUS_hrrr", cycle, 3, s3_backend=backend
-    ) is False
+    ) is True
     t2m_manifest.write_bytes(saved_manifest)
 
     # Retry only missing frame (precip_1h f002) + loop + finalize succeeds

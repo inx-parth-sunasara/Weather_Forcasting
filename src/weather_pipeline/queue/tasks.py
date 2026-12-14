@@ -15,6 +15,7 @@ _LOCAL_LOCK = threading.Lock()
 _LOCAL_COUNTERS: Dict[str, int] = {}
 _LOCAL_FINALIZE_DISPATCHED: set[str] = set()
 _LOCAL_FINALIZE_FAILED: Dict[str, List[str]] = {}
+_LOCAL_FINALIZE_SEEN: Dict[str, set[str]] = {}
 
 
 def set_local_loop_counter(counter_key: str, count: int) -> None:
@@ -29,6 +30,7 @@ def set_local_finalize_counter(counter_key: str, count: int) -> None:
         _LOCAL_COUNTERS[counter_key] = int(count)
         _LOCAL_FINALIZE_DISPATCHED.discard(counter_key)
         _LOCAL_FINALIZE_FAILED.pop(counter_key, None)
+        _LOCAL_FINALIZE_SEEN.pop(counter_key, None)
 
 
 def _resolve_model_path(model: str, expected_spec: Optional[Dict[str, Any]] = None) -> str:
@@ -68,8 +70,9 @@ def _tick_cycle_finalize(
     profile: str,
     mode: str,
     decrement: int = 1,
+    task_token: Optional[str] = None,
 ) -> Optional[str]:
-    """Atomically decrement cycle finalize counter; dispatch finalize exactly once when rem <= 0."""
+    """Atomically decrement cycle finalize counter (idempotent per task_token); dispatch finalize once when rem <= 0."""
     if not finalize_meta or decrement <= 0:
         return None
     counter_key = str(finalize_meta.get("counter_key") or "")
@@ -83,6 +86,12 @@ def _tick_cycle_finalize(
         import redis
 
         conn = redis.Redis.from_url(redis_url)
+        if task_token:
+            seen_key = f"{counter_key}:seen"
+            added = int(conn.sadd(seen_key, task_token))
+            conn.expire(seen_key, 86400)
+            if added == 0:
+                return None
         rem = int(conn.decrby(counter_key, decrement))
         if rem > 0:
             return None
@@ -116,6 +125,11 @@ def _tick_cycle_finalize(
     with _LOCAL_LOCK:
         if counter_key not in _LOCAL_COUNTERS:
             return None
+        if task_token:
+            seen = _LOCAL_FINALIZE_SEEN.setdefault(counter_key, set())
+            if task_token in seen:
+                return None
+            seen.add(task_token)
         _LOCAL_COUNTERS[counter_key] -= decrement
         rem = _LOCAL_COUNTERS[counter_key]
         if rem > 0 or counter_key in _LOCAL_FINALIZE_DISPATCHED:
@@ -279,7 +293,10 @@ def execute_frame_job(
             except Exception as exc:
                 logger.warning("Immediate loop dispatch failed for %s %s %s: %s", model, cycle, layer, exc)
 
-        _tick_cycle_finalize(project_root_str, model, cycle, finalize_meta, profile, mode, decrement=1)
+        _tick_cycle_finalize(
+            project_root_str, model, cycle, finalize_meta, profile, mode,
+            decrement=1, task_token=f"frame:{layer}:{int(hour):03d}",
+        )
         return rep
     except Exception:
         if is_final_attempt:
@@ -291,7 +308,10 @@ def execute_frame_job(
                     )
                 except Exception:
                     pass
-            _tick_cycle_finalize(project_root_str, model, cycle, finalize_meta, profile, mode, decrement=1)
+            _tick_cycle_finalize(
+                project_root_str, model, cycle, finalize_meta, profile, mode,
+                decrement=1, task_token=f"frame:{layer}:{int(hour):03d}",
+            )
         raise
 
 
@@ -349,12 +369,18 @@ def execute_loop_job(
                     manifest_rel_path=manifest_rel,
                     pointer_rel_paths=(),
                 )
-        _tick_cycle_finalize(project_root_str, model, cycle, finalize_meta, profile, mode, decrement=1)
+        _tick_cycle_finalize(
+            project_root_str, model, cycle, finalize_meta, profile, mode,
+            decrement=1, task_token=f"loop:{layer}",
+        )
         return rep
     except Exception:
         if is_final_attempt:
             _record_cycle_failure(finalize_meta, f"{layer}:loop:EXCEPTION")
-            _tick_cycle_finalize(project_root_str, model, cycle, finalize_meta, profile, mode, decrement=1)
+            _tick_cycle_finalize(
+                project_root_str, model, cycle, finalize_meta, profile, mode,
+                decrement=1, task_token=f"loop:{layer}",
+            )
         raise
 
 
@@ -419,6 +445,7 @@ def execute_finalize_cycle_job(
         sdir = out_root / base_rel / "single" / cycle
         gdir = out_root / base_rel / "gif" / cycle
         vdir = out_root / base_rel / "video" / cycle
+        layer_missing: List[str] = []
 
         frame_names: List[str] = []
         for h in hrs:
@@ -428,20 +455,23 @@ def execute_finalize_cycle_job(
                 frame_names.append(fn)
                 all_asset_rels.append(rel_png)
             else:
-                missing.append(rel_png)
+                layer_missing.append(rel_png)
 
         mpath = sdir / "manifest.json"
         if not mpath.is_file():
-            missing.append(f"{base_rel}/single/{cycle}/manifest.json")
+            layer_missing.append(f"{base_rel}/single/{cycle}/manifest.json")
+            missing.extend(layer_missing)
             continue
         try:
             mdata = json.loads(mpath.read_text(encoding="utf-8"))
         except Exception:
-            missing.append(f"{base_rel}/single/{cycle}/manifest.json (invalid json)")
+            layer_missing.append(f"{base_rel}/single/{cycle}/manifest.json (invalid json)")
+            missing.extend(layer_missing)
             continue
         summ = mdata.get("summary", mdata)
         if summ.get("qc_passed") is not True or int(summ.get("frames_failed", 0)) > 0:
-            missing.append(f"{lid}:qc_failed_or_frames_failed")
+            layer_missing.append(f"{lid}:qc_failed_or_frames_failed")
+            missing.extend(layer_missing)
             continue
 
         gif_names: List[str] = []
@@ -450,31 +480,41 @@ def execute_finalize_cycle_job(
             if gdir.is_dir():
                 gif_names = [p.name for p in sorted(gdir.glob("*.gif"))]
             if not gif_names:
-                missing.append(f"{base_rel}/gif/{cycle}/*.gif")
+                layer_missing.append(f"{base_rel}/gif/{cycle}/*.gif")
             else:
                 all_asset_rels.extend(f"{base_rel}/gif/{cycle}/{gn}" for gn in gif_names)
             if not no_video:
                 if vdir.is_dir():
                     video_names = [p.name for p in sorted(vdir.glob("*.mp4"))]
                 if not video_names:
-                    missing.append(f"{base_rel}/video/{cycle}/*.mp4")
+                    layer_missing.append(f"{base_rel}/video/{cycle}/*.mp4")
                 else:
                     all_asset_rels.extend(f"{base_rel}/video/{cycle}/{vn}" for vn in video_names)
+
+        if layer_missing:
+            missing.extend(layer_missing)
+            continue
 
         manifest_rels.append(f"{base_rel}/single/{cycle}/manifest.json")
         layer_payloads.append((lid, frame_names, gif_names, video_names, mdata))
 
-    if missing:
-        logger.error("Finalize %s %s aborted (incomplete/failed): %s", model_path, cycle, missing)
+    if missing and not layer_payloads:
+        logger.error("Finalize %s %s aborted (no complete layers): %s", model_path, cycle, missing)
         res = {
             "status": "FAILED_INCOMPLETE",
             "model": model,
             "model_path": model_path,
             "cycle": cycle,
             "missing": missing,
+            "published_layers": [],
         }
         _notify_finalize_done(model_path, cycle, res)
         return res
+    if missing:
+        logger.warning(
+            "Finalize %s %s partial: publishing %d complete layer(s); missing/failed: %s",
+            model_path, cycle, len(layer_payloads), missing,
+        )
 
     # Verify all expected objects on S3 before touching runs_index.json or latest.json
     if mode == "full" and s3_backend is not None:
@@ -570,28 +610,55 @@ def execute_finalize_cycle_job(
         store.mark_cycle_complete(model, cycle)
         store.save()
 
-        # Delete local cycle outputs and cycle raw GRIB/.idx files AFTER S3 verification & pointers succeed
-        date_part, cyc_part = cycle.split("_", 1)
-        hh_part = cyc_part.rstrip("zZ").zfill(2)
-        raw_cycle_dir = raw_root / model_path / date_part / hh_part
-        raw_files = list(raw_cycle_dir.rglob("*.grib2")) + list(raw_cycle_dir.rglob("*.grb2")) if raw_cycle_dir.is_dir() else []
-        ArchiveManager.cleanup_verified_s3_cycle_local(
-            output_root=out_root,
-            raw_root=raw_root,
-            model_path=model_path,
-            run_id=cycle,
-            raw_files=raw_files,
-        )
+        # Delete local cycle outputs and cycle raw GRIB/.idx files AFTER S3 verification & pointers succeed (only if all layers complete)
+        if not missing:
+            date_part, cyc_part = cycle.split("_", 1)
+            hh_part = cyc_part.rstrip("zZ").zfill(2)
+            raw_cycle_dir = raw_root / model_path / date_part / hh_part
+            raw_files = list(raw_cycle_dir.rglob("*.grib2")) + list(raw_cycle_dir.rglob("*.grb2")) if raw_cycle_dir.is_dir() else []
+            ArchiveManager.cleanup_verified_s3_cycle_local(
+                output_root=out_root,
+                raw_root=raw_root,
+                model_path=model_path,
+                run_id=cycle,
+                raw_files=raw_files,
+            )
     else:
         if mode == "full" and model in models_cfg:
             write_model_runs_index(out_root, model, models_cfg[model], s3_backend=None)
+            arch_root = env_cfg.scratch_dir / "archive"
+            retention_cfg = (load_yaml(project_root / "config" / "models.yaml") or {}).get("retention", {})
+            ArchiveManager.cleanup_and_archive(
+                output_root=out_root,
+                raw_root=raw_root,
+                archive_root=arch_root,
+                models_cfg=models_cfg,
+                settings_cfg=settings_cfg,
+                retention_cfg=retention_cfg,
+                dry_run=False,
+                s3_backend=None,
+            )
+            if not missing:
+                state_dir = env_cfg.scratch_dir / "state"
+                store = SchedulerStateStore(state_dir / "scheduler_state.json")
+                store.mark_cycle_complete(model, cycle)
+                store.save()
+                # Delete local raw GRIB/.idx files for this finalized cycle (keep output_root in local mode)
+                date_part, cyc_part = cycle.split("_", 1)
+                hh_part = cyc_part.rstrip("zZ").zfill(2)
+                raw_cycle_dir = raw_root / model_path / date_part / hh_part
+                if raw_cycle_dir.is_dir():
+                    for rf in list(raw_cycle_dir.rglob("*.grib2")) + list(raw_cycle_dir.rglob("*.grb2")) + list(raw_cycle_dir.rglob("*.idx")):
+                        rf.unlink(missing_ok=True)
 
     res = {
-        "status": "FINALIZED",
+        "status": "FINALIZED_PARTIAL" if missing else "FINALIZED",
         "model": model,
         "model_path": model_path,
         "cycle": cycle,
         "layers": len(layer_payloads),
+        "published_layers": [lid for lid, *_ in layer_payloads],
+        "missing": missing,
         "objects_verified": len(all_asset_rels) + len(manifest_rels),
         "latest_advanced": any_advanced,
     }

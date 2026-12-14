@@ -252,7 +252,7 @@ models:
     - snow_depth
     - cloud_cover_total
     - ir_sat
-    - smoke_colmd
+    # - smoke_colmd  # DISABLED: HRRR smoke field exhibits constant row/column banding artifact
     - mslp
     - precip_total
     - precip_mslp

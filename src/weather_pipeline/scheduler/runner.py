@@ -564,13 +564,66 @@ class SchedulerRunner:
         layer_hours: Dict[Tuple[str, str, str], List[int]] = {}
         summary: Dict[str, Any] = {"ts": now_dt.isoformat(), "backend": queue.backend_name(), "models": {}, "pruned": []}
 
+        def _filter_layer_hours(mcfg_in: Dict[str, Any], lid_in: str, base_hrs: List[int]) -> List[int]:
+            ov = (mcfg_in.get("layer_hour_overrides") or {}).get(lid_in) or {}
+            l_start = int(ov.get("start", base_hrs[0] if base_hrs else 0))
+            l_end = int(ov.get("end", base_hrs[-1] if base_hrs else 0))
+            l_step = int(ov.get("step", 0))
+            out = [h for h in base_hrs if l_start <= h <= l_end]
+            if l_step > 1:
+                out = [h for h in out if (h - l_start) % l_step == 0]
+            return out
+
         for model in target_models:
             mcfg = self.models_cfg.get(model)
             if not mcfg:
                 continue
-            if model in ("hafsa", "hafsb") and not self._discover_hafs(model, now_dt):
-                self.state_store.set_model_status(model, "idle", now_dt=now_dt)
-                summary["models"][model] = {"status": "idle", "reason": "no_active_storm"}
+            if model in ("hafsa", "hafsb"):
+                storms = self._discover_hafs(model, now_dt)
+                if not storms:
+                    self.state_store.set_model_status(model, "idle", now_dt=now_dt)
+                    summary["models"][model] = {"status": "idle", "reason": "no_active_storm"}
+                    continue
+                summary["models"][model] = {"storms": {}, "cycles": {}}
+                for st_info in storms:
+                    storm_id = str(st_info.get("storm_id") or "").lower()
+                    cyc_id = str(st_info.get("cycle") or "")
+                    if not storm_id or not cyc_id:
+                        continue
+                    state_model_key = f"{model}/{storm_id}"
+                    if self.state_store.is_cycle_complete(state_model_key, cyc_id):
+                        summary["models"][model]["cycles"][f"{storm_id}:{cyc_id}"] = "skipped_complete"
+                        continue
+                    self.state_store.set_model_status(model, "running", now_dt=now_dt)
+                    hours, layer_ids = get_profile_hours_and_layers(model, mcfg, profile, self.settings_cfg, cycle_id=cyc_id)
+                    active_cycles[(state_model_key, cyc_id)] = (hours, layer_ids)
+                    avail_fn = self.idx_checker or self._default_idx_available
+                    avail_hours = [h for h in hours if avail_fn(model, cyc_id, h)]
+                    for lid in layer_ids:
+                        l_hrs = _filter_layer_hours(mcfg, lid, hours)
+                        l_avail = [h for h in l_hrs if h in avail_hours]
+                        layer_all_avail[(state_model_key, cyc_id, lid)] = (len(l_avail) == len(l_hrs) and len(l_hrs) >= 2)
+                        layer_hours[(state_model_key, cyc_id, lid)] = l_hrs
+                        layer_pending[(state_model_key, cyc_id, lid)] = 0
+                        for h in l_avail:
+                            ent = self.state_store.get_entry(state_model_key, cyc_id, h, lid)
+                            if ent["status"] in ("published", "skipped", "failed") or int(ent["attempts"]) >= max_attempts:
+                                continue
+                            self.state_store.set_entry(state_model_key, cyc_id, h, lid, status="pending", attempts=int(ent["attempts"]), now_dt=now_dt)
+                            layer_pending[(state_model_key, cyc_id, lid)] += 1
+                            jobs_by_model.setdefault(state_model_key, []).append(
+                                JobSpec(
+                                    job_id=f"frame:{model}:{storm_id}:{cyc_id}:{h:03d}:{lid}",
+                                    job_type="frame",
+                                    model=state_model_key,
+                                    cycle=cyc_id,
+                                    hour=h,
+                                    layer=lid,
+                                    profile=profile,
+                                    mode=mode,
+                                    queue_name="render",
+                                )
+                            )
                 continue
             cand_cycles = [(c, now_dt) for c in cycles_override[model]] if (cycles_override and model in cycles_override) else enumerate_candidate_cycles(mcfg, now_dt, lookback_cycles=lookback)
             summary["models"][model] = {"cycles": {}}
@@ -583,13 +636,16 @@ class SchedulerRunner:
                 active_cycles[(model, cyc_id)] = (hours, layer_ids)
                 avail_fn = self.idx_checker or self._default_idx_available
                 avail_hours = [h for h in hours if avail_fn(model, cyc_id, h)]
-                all_avail = len(avail_hours) == len(hours) and len(hours) >= 2
                 for lid in layer_ids:
-                    layer_all_avail[(model, cyc_id, lid)] = all_avail
-                    layer_hours[(model, cyc_id, lid)] = list(hours)
+                    l_hrs = _filter_layer_hours(mcfg, lid, hours)
+                    l_avail = [h for h in l_hrs if h in avail_hours]
+                    layer_all_avail[(model, cyc_id, lid)] = (len(l_avail) == len(l_hrs) and len(l_hrs) >= 2)
+                    layer_hours[(model, cyc_id, lid)] = l_hrs
                     layer_pending[(model, cyc_id, lid)] = 0
                 for h in avail_hours:
                     for lid in layer_ids:
+                        if h not in layer_hours[(model, cyc_id, lid)]:
+                            continue
                         ent = self.state_store.get_entry(model, cyc_id, h, lid)
                         if ent["status"] in ("published", "skipped", "failed") or int(ent["attempts"]) >= max_attempts:
                             continue
