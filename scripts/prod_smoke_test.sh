@@ -122,7 +122,7 @@ hrrr_cfg["forecast_hours"] = {"start": 0, "end": 12, "step": 1}
 hrrr_cfg.pop("hours_by_cycle", None)
 
 t0 = time.perf_counter()
-summary = runner.run_once_queued(models=["hrrr"], profile="full", mode="full", dry_run=False)
+summary = runner.run_once(models=["hrrr"], profile="full", mode="full", dry_run=False)
 total_s = time.perf_counter() - t0
 signal.alarm(0)
 
