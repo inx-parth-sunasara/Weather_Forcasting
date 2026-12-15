@@ -122,7 +122,7 @@ hrrr_cfg["forecast_hours"] = {"start": 0, "end": 12, "step": 1}
 hrrr_cfg.pop("hours_by_cycle", None)
 
 # Find the newest HRRR cycle with f000-f012 .idx files available on AWS S3 / NOMADS
-from weather_pipeline.pipeline.latest_runner import resolve_latest_complete_cycle
+from weather_pipeline.pipeline.latest_runner import load_pipeline_layers, resolve_latest_complete_cycle
 from weather_pipeline.sources.aws_s3 import AWSS3Source
 from weather_pipeline.sources.fallback import SourceManager
 from weather_pipeline.sources.noaa_nomads import NOAANOMADSSource
@@ -131,7 +131,10 @@ src_mgr = SourceManager(
     primary=AWSS3Source(bucket_name=hrrr_cfg["sources"]["primary"]["bucket"]),
     fallback=NOAANOMADSSource(base_url=hrrr_cfg["sources"]["fallback"]["base_url"]),
 )
-_, _, run_id, _ = resolve_latest_complete_cycle("hrrr", hrrr_cfg, src_mgr, list(range(0, 13)))
+p_layers = load_pipeline_layers(Path("/app/config"))
+hrs_map = {"temperature_2m": list(range(0, 13)), "precip_1h": list(range(1, 13))}
+d_str, c_str = resolve_latest_complete_cycle("hrrr", hrrr_cfg, src_mgr, hrs_map, p_layers)
+run_id = f"{d_str}_{c_str}z"
 print(f"Resolved latest available HRRR cycle: {run_id}")
 
 t0 = time.perf_counter()
