@@ -178,7 +178,8 @@ def test_proof1_and_proof3_upload_verify_cleanup_and_s3_restart_skip(tmp_path: P
     cleaned = ArchiveManager.cleanup_verified_s3_cycle_local(
         output_root=out_root, raw_root=raw_root, model_path="hrrr", run_id=run_id, raw_files=[raw_file]
     )
-    assert cleaned["output_files_deleted"] == 5
+    # 5 uploaded assets/manifest + 3 latest.json + 3 runs.json pointers (cleaned since db9f697)
+    assert cleaned["output_files_deleted"] == 11
     assert cleaned["raw_files_deleted"] == 2
     assert not raw_file.exists()
     assert not (base / "single" / run_id).exists()
