@@ -1951,14 +1951,9 @@ def run_latest(
                                 )
                                 or (
                                     s3_backend is not None
-                                    and (
-                                        is_cycle_already_passed(
-                                            eff_output_root, model_path, lid, region, run_id, len(hrs), s3_backend=s3_backend
-                                        )
-                                        or all(
-                                            s3_backend.exists(f"{model_path}/{lid}/{region}/single/{run_id}/f{hh:03d}.png")
-                                            for hh in hrs
-                                        )
+                                    and all(
+                                        s3_backend.exists(f"{model_path}/{lid}/{region}/single/{run_id}/f{hh:03d}.png")
+                                        for hh in hrs
                                     )
                                 )
                             )

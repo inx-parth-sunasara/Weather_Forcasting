@@ -797,6 +797,7 @@ class SchedulerRunner:
             loop_cnt = sum(
                 1 for lid in layer_ids
                 if len(expected_layers[lid]) >= 2
+                and layer_all_avail.get((model, cyc_id, lid), False)
                 and (
                     int(layer_pending.get((model, cyc_id, lid), 0)) > 0
                     or all(
@@ -805,6 +806,7 @@ class SchedulerRunner:
                     )
                 )
             )
+            all_hours_ready = all(layer_all_avail.get((model, cyc_id, lid), False) for lid in layer_ids)
             total_ops = frame_cnt + loop_cnt
             fkey = f"finalize_rem:{model_path}:{cyc_id}"
             expected_spec = {
@@ -825,6 +827,7 @@ class SchedulerRunner:
                 "backend": backend_name,
                 "redis_url": redis_url,
                 "total_ops": total_ops,
+                "all_hours_ready": all_hours_ready,
             }
 
         # Persist active cycle + pending entries immediately so run_status.py reflects the current run
@@ -1023,6 +1026,9 @@ class SchedulerRunner:
                 for lid, hrs in layers_map.items()
                 for h in hrs
             )
+            if not fmeta.get("all_hours_ready", True):
+                summary["finalized"][f"{model}:{cyc_id}"] = {"status": "WAITING_MISSING_HOURS"}
+                continue
             if fmeta["total_ops"] == 0:
                 if not all_published:
                     continue

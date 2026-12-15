@@ -121,21 +121,18 @@ hrrr_cfg["active_layers"] = ["temperature_2m", "precip_1h"]
 hrrr_cfg["forecast_hours"] = {"start": 0, "end": 12, "step": 1}
 hrrr_cfg.pop("hours_by_cycle", None)
 
-# Find the newest HRRR cycle with f000-f012 .idx files available on AWS S3 / NOMADS
-from weather_pipeline.pipeline.latest_runner import load_pipeline_layers, resolve_latest_complete_cycle
-from weather_pipeline.sources.aws_s3 import AWSS3Source
-from weather_pipeline.sources.fallback import SourceManager
-from weather_pipeline.sources.noaa_nomads import NOAANOMADSSource
+# Find the newest HRRR cycle where ALL f000-f012 .idx files are available on AWS S3 / NOMADS
+from datetime import datetime, timezone
+from weather_pipeline.scheduler.runner import enumerate_candidate_cycles
 
-src_mgr = SourceManager(
-    primary=AWSS3Source(bucket_name=hrrr_cfg["sources"]["primary"]["bucket"]),
-    fallback=NOAANOMADSSource(base_url=hrrr_cfg["sources"]["fallback"]["base_url"]),
-)
-p_layers = load_pipeline_layers(Path("/app/config"))
-hrs_map = {"temperature_2m": list(range(0, 13)), "precip_1h": list(range(1, 13))}
-d_str, c_str = resolve_latest_complete_cycle("hrrr", hrrr_cfg, src_mgr, hrs_map, p_layers)
-run_id = f"{d_str}_{c_str}z"
-print(f"Resolved latest available HRRR cycle: {run_id}")
+run_id = None
+for cand_cyc, _ in enumerate_candidate_cycles(hrrr_cfg, datetime.now(timezone.utc), lookback_cycles=6):
+    if all(runner._default_idx_available("hrrr", cand_cyc, h) for h in range(0, 13)):
+        run_id = cand_cyc
+        break
+if not run_id:
+    raise RuntimeError("No HRRR cycle with complete f000-f012 .idx files found in last 6 cycles")
+print(f"Resolved latest complete HRRR cycle (all f000-f012 .idx ready): {run_id}")
 
 t0 = time.perf_counter()
 summary = runner.run_once(
