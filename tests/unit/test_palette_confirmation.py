@@ -27,3 +27,11 @@ def test_model_level_cap_applies_to_verified():
     name = next(k for k, v in pal.items() if v.get("status") == "VERIFIED")
     out = resolve_palette_confirmation(ROOT, "hafsa", "x", {"colortable": name}, {"palette_confirmation": "pending_client_confirmation"})
     assert out == "pending_client_confirmation"
+
+
+def test_demo_viewer_status_matches_manifest_resolution():
+    from weather_pipeline.outputs.demo_viewer import _palette_status_for_layer
+
+    tmp = {"colortable": "pwat_pivotal", "status": "TEMPORARY_COPY"}
+    assert _palette_status_for_layer(tmp, ROOT, "gfs", "pwat") == "temporary_copy"
+    assert _palette_status_for_layer({}, ROOT, "gfs", "nope") == "unconfirmed"

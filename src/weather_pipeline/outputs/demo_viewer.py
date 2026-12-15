@@ -11,6 +11,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import yaml
 
+from ..core.palette_status import resolve_palette_confirmation
+
 _FRAME_RE = re.compile(r"^f(\d{3})\.png$")
 
 CATEGORY_ORDER: Tuple[str, ...] = (
@@ -144,14 +146,16 @@ def _catalog_lookup(catalog_cfg: Dict[str, Any]) -> Dict[str, Dict[str, str]]:
     return out
 
 
-def _palette_status_for_layer(lcfg: Dict[str, Any]) -> str:
-    st = str(lcfg.get("palette_status") or lcfg.get("palette_confirmation") or "").strip().lower()
-    if st:
-        return st
-    ct = str(lcfg.get("colortable") or "")
-    if ct.startswith("tmp_"):
-        return "temporary_copy"
-    return "reference"
+def _palette_status_for_layer(
+    lcfg: Dict[str, Any],
+    project_root: Optional[Path] = None,
+    model_id: str = "",
+    layer_id: str = "",
+    mcfg: Optional[Dict[str, Any]] = None,
+) -> str:
+    """Palette status for the viewer; same resolution as manifests, never defaults to verified."""
+    root = project_root or Path(__file__).resolve().parents[3]
+    return resolve_palette_confirmation(root, model_id, layer_id, lcfg, mcfg)
 
 
 def _layer_category(lid: str, model_id: str) -> str:
@@ -207,7 +211,7 @@ def build_demo_config(
                 lcfg = {}
             ldir = base_dir / lid
             regions_map: Dict[str, Any] = {}
-            palette_status = _palette_status_for_layer(lcfg)
+            palette_status = _palette_status_for_layer(lcfg, project_root, model_id, lid, models_cfg.get(model_id))
             if ldir.exists():
                 for rdir in sorted(p for p in ldir.iterdir() if p.is_dir()):
                     cycles_map: Dict[str, Any] = {}
