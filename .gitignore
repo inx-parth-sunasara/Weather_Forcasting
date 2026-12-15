@@ -72,3 +72,6 @@ logs/
 .DS_Store
 .vscode/
 .idea/
+
+# Local AI/developer handoff context (keep untracked)
+HANDOFF_CONTEXT.md
