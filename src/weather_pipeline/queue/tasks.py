@@ -660,6 +660,7 @@ def execute_loop_job(
         return {"status": "SUPERSEDED", "model": model, "cycle": cycle, "layer": layer}
 
     _t0 = time.monotonic()
+    logger.info("Loop job start: %s %s %s (%d hours)", model, cycle, layer, len(hours))
     _safe_emit_event(project_root, "job_start", job_type="loop", model=model, cycle=cycle, layer=layer)
     base_model = model.split("/")[0]
     storm_id = model.split("/", 1)[1] if "/" in model else None

@@ -1037,7 +1037,17 @@ class SchedulerRunner:
                 )
             elif redis_conn is not None and backend_name in ("redis", "celery"):
                 nkey = f"finalize_notify:{model_path}:{cyc_id}"
-                popped = redis_conn.blpop(nkey, timeout=1800)
+                popped = None
+                deadline = time.monotonic() + 1800
+                while time.monotonic() < deadline:
+                    try:
+                        popped = redis_conn.blpop(nkey, timeout=15)
+                        if popped:
+                            break
+                    except Exception as r_exc:
+                        if "Timeout" in type(r_exc).__name__ or "timed out" in str(r_exc).lower():
+                            continue
+                        raise
                 fin_res = json.loads(popped[1].decode("utf-8")) if popped else {"status": "TIMEOUT"}
             else:
                 fin_res = {"status": "LOCAL_DONE"}

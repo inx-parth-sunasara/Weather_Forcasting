@@ -71,12 +71,14 @@ class LoopGenerator:
                     "-i", str(concat_txt),
                     "-vf", f"scale={target_width}:-2",
                     "-c:v", "libx264",
+                    "-threads", "2",
                     "-pix_fmt", "yuv420p",
                     "-crf", str(crf_mp4),
                     "-movflags", "+faststart",
                     str(mp4_path),
                 ]
-                res_mp4 = subprocess.run(cmd_mp4, capture_output=True, text=True)
+                logger.info("Encoding MP4 (%d frames) via %s -> %s", len(frame_paths), ffmpeg_bin, mp4_path.name)
+                res_mp4 = subprocess.run(cmd_mp4, capture_output=True, text=True, timeout=300)
                 if res_mp4.returncode != 0:
                     raise RuntimeError(f"FFmpeg MP4 generation failed: {res_mp4.stderr}")
                 mp4_kb = mp4_path.stat().st_size / 1024.0
