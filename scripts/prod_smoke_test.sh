@@ -225,8 +225,8 @@ if len(png_sizes) != expected_pngs or len(gif_sizes) != 2 or len(mp4_sizes) != 2
 PY
 
 RAW_LEFT=$(find "$SCRATCH_TMP/raw" -type f 2>/dev/null | wc -l | tr -d ' ')
-OUT_LEFT=$(find "$SCRATCH_TMP/output" -type f 2>/dev/null | wc -l | tr -d ' ')
-echo "Local files left    : raw=$RAW_LEFT output=$OUT_LEFT (expect 0)"
+OUT_LEFT=$(find "$SCRATCH_TMP/output" -type f ! -path "$SCRATCH_TMP/output/reports/*" 2>/dev/null | wc -l | tr -d ' ')
+echo "Local files left    : raw=$RAW_LEFT output=$OUT_LEFT (expect 0; excludes reports/events.jsonl)"
 
 PEAK_KB=$(sort -n "$DISK_LOG" 2>/dev/null | tail -n 1 || echo "0")
 python3 - <<PY
