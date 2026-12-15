@@ -1944,7 +1944,9 @@ def run_latest(
                             continue
                         if hours_override is not None:
                             sdir_chk = eff_output_root / model_path / lid / region / "single" / run_id
-                            already_done = bool(hrs) and (
+                            gdir_chk = eff_output_root / model_path / lid / region / "gif" / run_id
+                            vdir_chk = eff_output_root / model_path / lid / region / "video" / run_id
+                            pngs_done = bool(hrs) and (
                                 all(
                                     (sdir_chk / f"f{hh:03d}.png").exists() and validate_single_frame(sdir_chk / f"f{hh:03d}.png")
                                     for hh in hrs
@@ -1957,6 +1959,9 @@ def run_latest(
                                     )
                                 )
                             )
+                            gif_done = no_gif or len(hrs) <= 1 or (gdir_chk.is_dir() and any(gdir_chk.glob("*.gif")))
+                            vid_done = no_video or len(hrs) <= 1 or (vdir_chk.is_dir() and any(vdir_chk.glob("*.mp4")))
+                            already_done = pngs_done and gif_done and vid_done
                         else:
                             already_done = is_cycle_already_passed(
                                 eff_output_root, model_path, lid, region, run_id, len(hrs), s3_backend=s3_backend
