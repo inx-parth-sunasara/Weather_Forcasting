@@ -96,7 +96,7 @@ print("1" if any(k.endswith("latest.json") for k in b.list_keys("hrrr")) else ""
 ) &
 MONITOR_PID=$!
 
-echo "[smoke] Enqueuing HRRR (layers: temperature_2m, precip_1h; hours: f000-f012 = 26 PNGs) via Celery..."
+echo "[smoke] Enqueuing HRRR (layers: temperature_2m [13], precip_1h [12]; hours: f000-f012 = 25 PNGs) via Celery..."
 T_START=$(python3 -c 'import time; print(time.time())')
 
 docker compose -p "$PROJECT_NAME" -f docker-compose.prod.yml run --rm -T \
@@ -202,7 +202,7 @@ for k in keys:
     else:
         other_keys.append(k)
 
-expected_pngs = 26
+expected_pngs = 25
 timing_path = Path("/app/scratch/timing.json")
 timing_data = json.loads(timing_path.read_text()) if timing_path.exists() else {}
 total_s = float(timing_data.get("total_s", 0.0))
