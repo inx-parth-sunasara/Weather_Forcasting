@@ -967,7 +967,12 @@ def execute_finalize_cycle_job(
             base_model = model.split("/")[0]
             date_part, cyc_part = cycle.split("_", 1)
             hh_part = cyc_part.rstrip("zZ").zfill(2)
-            raw_cycle_dir = raw_root / base_model / date_part / hh_part
+            raw_dirs = [raw_root / base_model / date_part / cyc_part]
+            if hh_part != cyc_part:
+                raw_dirs.append(raw_root / base_model / date_part / hh_part)
+            if "/" in model:
+                storm_part = model.split("/", 1)[1]
+                raw_dirs.append(raw_root / f"{base_model}_{storm_part}" / date_part / cyc_part)
             # For HAFS multi-storm cycles, only delete shared raw dir if no other storm for this cycle is still pending
             other_storm_active = False
             if "/" in model:
@@ -976,11 +981,13 @@ def execute_finalize_cycle_job(
                         if cycle in (m_cycles or {}) and not store.is_cycle_complete(m_key, cycle):
                             other_storm_active = True
                             break
-            raw_files = (
-                []
-                if other_storm_active or not raw_cycle_dir.is_dir()
-                else list(raw_cycle_dir.rglob("*.grib2")) + list(raw_cycle_dir.rglob("*.grb2"))
-            )
+            raw_files: List[Path] = []
+            if not other_storm_active:
+                for rdir in raw_dirs:
+                    if rdir.is_dir():
+                        raw_files.extend(rdir.rglob("*.grib2"))
+                        raw_files.extend(rdir.rglob("*.grb2"))
+                        raw_files.extend(rdir.rglob("*.idx"))
             ArchiveManager.cleanup_verified_s3_cycle_local(
                 output_root=out_root,
                 raw_root=raw_root,

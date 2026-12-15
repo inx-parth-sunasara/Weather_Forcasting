@@ -532,6 +532,15 @@ class ArchiveManager:
                 file_cnt = sum(1 for f in resolved_cdir.rglob("*") if f.is_file())
                 shutil.rmtree(resolved_cdir, ignore_errors=True)
                 out_deleted += file_cnt
+                # Remove local pointer files (runs.json / latest.json) already uploaded to S3
+                # when no remaining local cycle directories exist under this output_type dir.
+                type_dir = resolved_cdir.parent
+                if type_dir.is_dir() and not any(p.is_dir() for p in type_dir.iterdir()):
+                    for ptr_name in ("runs.json", "latest.json"):
+                        ptr_p = type_dir / ptr_name
+                        if ptr_p.is_file():
+                            ptr_p.unlink(missing_ok=True)
+                            out_deleted += 1
 
         if raw_files:
             for rf in raw_files:
