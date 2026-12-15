@@ -1742,6 +1742,7 @@ def run_latest(
     no_gif: bool = False,
     no_video: bool = False,
     skip_lock: bool = False,
+    update_pointers: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """Execute --plan, dry-run, verify mode, or full latest-cycle parallel pipeline."""
     if plan_only:
@@ -1768,7 +1769,7 @@ def run_latest(
 
     if mode not in ("full", "verify"):
         raise ValueError(f"Unsupported mode: {mode!r} (expected 'full' or 'verify')")
-    update_pointers = (mode == "full")
+    update_pointers = (mode == "full") if update_pointers is None else bool(update_pointers)
     eff_max_hour = max_hour if mode == "verify" else None
 
     lock_fh = None

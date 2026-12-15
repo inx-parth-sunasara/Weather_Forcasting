@@ -362,17 +362,35 @@ def execute_download_hour_job(
                     q_by_h.setdefault(target_h, {})[key] = q
 
     downloaded_files: List[str] = []
+    fpats = mcfg.get("file_patterns") or {}
+    grib_pat = str(fpats.get("grib") or "")
+    idx_pat = str(fpats.get("index") or "")
     try:
         for hr, qd in sorted(q_by_h.items()):
-            p = dm.download_hour_subset(
-                model=base_model,
-                model_cfg=mcfg,
-                date_str=date_str,
-                cycle=cyc_str,
-                forecast_hour=int(hr),
-                queries=list(qd.values()),
-            )
-            downloaded_files.append(str(p))
+            by_stream: Dict[str, List[Dict[str, Any]]] = {}
+            for q in qd.values():
+                st = str(q.get("stream") or "default")
+                by_stream.setdefault(st, []).append(q)
+            for st_name, st_queries in by_stream.items():
+                if base_model == "hrrr" and st_name != "default":
+                    rel_grib = grib_pat.replace("wrfsfc", st_name).format(date=date_str, cycle=cyc_str, hour=int(hr))
+                    rel_idx = idx_pat.replace("wrfsfc", st_name).format(date=date_str, cycle=cyc_str, hour=int(hr))
+                elif base_model == "rrfs" and st_name != "default":
+                    rel_grib = grib_pat.replace("prslev", st_name).format(date=date_str, cycle=cyc_str, hour=int(hr))
+                    rel_idx = idx_pat.replace("prslev", st_name).format(date=date_str, cycle=cyc_str, hour=int(hr))
+                else:
+                    rel_grib = grib_pat.format(date=date_str, cycle=cyc_str, hour=int(hr))
+                    rel_idx = idx_pat.format(date=date_str, cycle=cyc_str, hour=int(hr))
+                res_map = dm.download_hour_fields(
+                    model=base_model,
+                    date=date_str,
+                    cycle=cyc_str,
+                    forecast_hour=int(hr),
+                    relative_grib_path=rel_grib,
+                    relative_idx_path=rel_idx,
+                    queries=st_queries,
+                )
+                downloaded_files.extend(str(p) for p in res_map.values())
     except Exception as exc:
         _safe_emit_event(
             project_root, "failure", job_type="download", model=model, cycle=cycle, hour=int(hour),
@@ -422,7 +440,7 @@ def execute_hour_batch_job(
             profile=profile,
             hours_override=[int(hour)],
             cycle_override=cycle,
-            storm_filter=[storm_id] if storm_id else None,
+            storm_overrides={base_model: storm_id} if storm_id else None,
             no_gif=True,
             no_video=True,
             update_pointers=False,
@@ -541,7 +559,7 @@ def execute_frame_job(
             profile=profile,
             hours_override=[int(hour)],
             cycle_override=cycle,
-            storm_filter=[storm_id] if storm_id else None,
+            storm_overrides={base_model: storm_id} if storm_id else None,
             no_gif=True,
             no_video=True,
             update_pointers=False,
@@ -654,7 +672,7 @@ def execute_loop_job(
             profile=profile,
             hours_override=[int(h) for h in hours],
             cycle_override=cycle,
-            storm_filter=[storm_id] if storm_id else None,
+            storm_overrides={base_model: storm_id} if storm_id else None,
             no_gif=False,
             no_video=False,
             update_pointers=False,
