@@ -245,8 +245,16 @@ class SchedulerRunner:
                 no_video=no_video, cycles_override=cycles_override, job_queue=job_queue, now_dt=now_dt,
             )
 
+        from ..core.config import get_runtime_env_config
+        env_cfg = get_runtime_env_config(self.settings_cfg, project_root=self.project_root)
+
         _MODEL_PRIORITY = {"hrrr": 0, "hafsa": 1, "hafsb": 2, "rrfs": 3, "gfs": 4}
-        target_models = list(models) if models else list(self.sched_cfg.get("models") or self.models_cfg.keys())
+        if models:
+            target_models = list(models)
+        elif os.environ.get("PIPELINE_MODELS"):
+            target_models = list(env_cfg.pipeline_models)
+        else:
+            target_models = list(self.sched_cfg.get("models") or env_cfg.pipeline_models)
         if models is None:
             target_models.sort(key=lambda m: _MODEL_PRIORITY.get(m, 99))
         lc_cfg = self.settings_cfg.get("lifecycle", {})
@@ -530,8 +538,16 @@ class SchedulerRunner:
 
         now_dt = now_dt or self.now_fn()
         queue = job_queue or build_job_queue(self.settings_cfg)
+        from ..core.config import get_runtime_env_config
+        env_cfg = get_runtime_env_config(self.settings_cfg, project_root=self.project_root)
+
         _MODEL_PRIORITY = {"hrrr": 0, "hafsa": 1, "hafsb": 2, "rrfs": 3, "gfs": 4}
-        target_models = list(models) if models else list(self.sched_cfg.get("models") or self.models_cfg.keys())
+        if models:
+            target_models = list(models)
+        elif os.environ.get("PIPELINE_MODELS"):
+            target_models = list(env_cfg.pipeline_models)
+        else:
+            target_models = list(self.sched_cfg.get("models") or env_cfg.pipeline_models)
         if models is None:
             target_models.sort(key=lambda m: _MODEL_PRIORITY.get(m, 99))
         lc_cfg = self.settings_cfg.get("lifecycle", {})

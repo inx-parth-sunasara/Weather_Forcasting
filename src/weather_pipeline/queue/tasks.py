@@ -943,11 +943,25 @@ def execute_finalize_cycle_job(
         store.save()
 
         # Delete local cycle outputs and cycle raw GRIB/.idx files AFTER S3 verification & pointers succeed (only if all layers complete)
+        # FUTURE: If raw reprocessing from archived GRIBs is needed later, stage raw to s3://<bucket>/raw/ before deleting here.
         if not missing:
+            base_model = model.split("/")[0]
             date_part, cyc_part = cycle.split("_", 1)
             hh_part = cyc_part.rstrip("zZ").zfill(2)
-            raw_cycle_dir = raw_root / model_path / date_part / hh_part
-            raw_files = list(raw_cycle_dir.rglob("*.grib2")) + list(raw_cycle_dir.rglob("*.grb2")) if raw_cycle_dir.is_dir() else []
+            raw_cycle_dir = raw_root / base_model / date_part / hh_part
+            # For HAFS multi-storm cycles, only delete shared raw dir if no other storm for this cycle is still pending
+            other_storm_active = False
+            if "/" in model:
+                for m_key, m_cycles in (store.data.get("models") or {}).items():
+                    if m_key.startswith(f"{base_model}/") and m_key != model:
+                        if cycle in (m_cycles or {}) and not store.is_cycle_complete(m_key, cycle):
+                            other_storm_active = True
+                            break
+            raw_files = (
+                []
+                if other_storm_active or not raw_cycle_dir.is_dir()
+                else list(raw_cycle_dir.rglob("*.grib2")) + list(raw_cycle_dir.rglob("*.grb2"))
+            )
             ArchiveManager.cleanup_verified_s3_cycle_local(
                 output_root=out_root,
                 raw_root=raw_root,

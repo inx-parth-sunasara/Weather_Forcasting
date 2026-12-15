@@ -55,7 +55,8 @@ logging:
   file: "./logs/pipeline.log"
 
 scheduler:
-  models: ["hrrr", "rrfs", "hafsa", "hafsb", "gfs"]
+  models: ["hrrr", "hafsa", "hafsb", "gfs"]  # rrfs stays in code; enable via PIPELINE_MODELS env var
+  # FUTURE: Add THREDDS failover adapter (e.g. GFS 250mb hemisphere) alongside NOMADS/AWS S3.
   poll_interval_min: 10
   cycles_lookback: 2
   nomads_min_interval_sec: 0.5

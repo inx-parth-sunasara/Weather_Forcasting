@@ -32,6 +32,8 @@ def check_heartbeat(heartbeat_path: Path, max_age_min: float, now_dt: datetime |
 
 
 def main() -> None:
+    # FUTURE: Trigger CloudWatch / SNS / Slack alarms on stale heartbeat, missed cycles, or repeated download/render failures.
+    # FUTURE: Expose a web monitoring dashboard reading events.jsonl and heartbeat.json.
     ap = argparse.ArgumentParser()
     ap.add_argument("--heartbeat", type=Path, default=None)
     args = ap.parse_args()

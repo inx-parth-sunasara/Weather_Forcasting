@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import os
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 import yaml
 
 DEFAULT_CONFIG_DIR = Path(__file__).resolve().parents[3] / "config"
@@ -28,6 +28,7 @@ class RuntimeEnvConfig:
     min_free_disk_gb: float
     s3_expire_mode: str
     s3_keep_runs: int
+    pipeline_models: Tuple[str, ...]
     render_worker_mem_limit: str
     download_worker_mem_limit: str
     scheduler_mem_limit: str
@@ -92,6 +93,8 @@ def get_runtime_env_config(
         raise ValueError(f"Invalid S3_EXPIRE_MODE={expire_mode!r}; expected 'none' or 'tag'")
 
     s3_keep_runs = max(1, int(os.environ.get("S3_KEEP_RUNS") or s3_cfg.get("keep_runs", 12)))
+    pm_raw = (os.environ.get("PIPELINE_MODELS") or "gfs,hrrr,hafsa,hafsb").strip()
+    pipeline_models = tuple(m.strip().lower() for m in pm_raw.split(",") if m.strip())
 
     return RuntimeEnvConfig(
         storage_backend=backend,
@@ -107,10 +110,11 @@ def get_runtime_env_config(
         min_free_disk_gb=min_free_disk_gb,
         s3_expire_mode=expire_mode,
         s3_keep_runs=s3_keep_runs,
-        render_worker_mem_limit=(os.environ.get("RENDER_WORKER_MEM_LIMIT") or "3584m").strip(),
-        download_worker_mem_limit=(os.environ.get("DOWNLOAD_WORKER_MEM_LIMIT") or "1024m").strip(),
-        scheduler_mem_limit=(os.environ.get("SCHEDULER_MEM_LIMIT") or "768m").strip(),
-        redis_mem_limit=(os.environ.get("REDIS_MEM_LIMIT") or "384m").strip(),
+        pipeline_models=pipeline_models,
+        render_worker_mem_limit=(os.environ.get("RENDER_WORKER_MEM_LIMIT") or "10240m").strip(),
+        download_worker_mem_limit=(os.environ.get("DOWNLOAD_WORKER_MEM_LIMIT") or "1536m").strip(),
+        scheduler_mem_limit=(os.environ.get("SCHEDULER_MEM_LIMIT") or "1024m").strip(),
+        redis_mem_limit=(os.environ.get("REDIS_MEM_LIMIT") or "512m").strip(),
     )
 
 

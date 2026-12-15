@@ -337,3 +337,72 @@ def test_raw_max_age_protects_pending_multihour_cycle(monkeypatch: pytest.Monkey
     assert not finished_raw.exists(), "Finished cycle raw file older than RAW_MAX_AGE_HOURS should be deleted"
     assert str(finished_raw) in report["raw_deleted"]
     assert str(pending_raw) not in report["raw_deleted"]
+
+
+def test_s3_iam_role_auth_when_key_env_vars_empty(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Empty AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY must be stripped so boto3 uses EC2 IAM role (IMDSv2)."""
+    import os
+    import sys
+    import types
+
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "   ")
+    monkeypatch.setenv("AWS_SESSION_TOKEN", "")
+
+    captured: Dict[str, Any] = {}
+
+    def _fake_boto3_client(service: str, **kwargs: Any) -> str:
+        captured["service"] = service
+        captured["kwargs"] = kwargs
+        captured["env_key"] = os.environ.get("AWS_ACCESS_KEY_ID")
+        captured["env_secret"] = os.environ.get("AWS_SECRET_ACCESS_KEY")
+        return "fake_client"
+
+    fake_boto3 = types.ModuleType("boto3")
+    fake_boto3.client = _fake_boto3_client  # type: ignore[attr-defined]
+    fake_botocore = types.ModuleType("botocore")
+    fake_botocore_config = types.ModuleType("botocore.config")
+    fake_botocore_config.Config = lambda **kw: kw  # type: ignore[attr-defined]
+
+    monkeypatch.setitem(sys.modules, "boto3", fake_boto3)
+    monkeypatch.setitem(sys.modules, "botocore", fake_botocore)
+    monkeypatch.setitem(sys.modules, "botocore.config", fake_botocore_config)
+
+    backend = S3StorageBackend(bucket_name="prod-wx", region="us-east-1", endpoint_url=None)
+    client = backend._get_client()
+    assert client == "fake_client"
+    assert captured["service"] == "s3"
+    assert captured["env_key"] is None
+    assert captured["env_secret"] is None
+    assert "endpoint_url" not in captured["kwargs"]
+
+
+def test_pipeline_models_env_switch_and_hafs_archive_cleanup(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.delenv("PIPELINE_MODELS", raising=False)
+    assert get_runtime_env_config({}).pipeline_models == ("gfs", "hrrr", "hafsa", "hafsb")
+
+    monkeypatch.setenv("PIPELINE_MODELS", "gfs,hrrr,hafsa,hafsb,rrfs")
+    assert get_runtime_env_config({}).pipeline_models == ("gfs", "hrrr", "hafsa", "hafsb", "rrfs")
+
+    # HAFS storm partial/old cycle cleanup
+    out_root = tmp_path / "output"
+    raw_root = tmp_path / "raw"
+    arch_root = tmp_path / "archive"
+    sroot = out_root / "hafsa" / "05s" / "refc_mslp" / "HAFS_storm" / "single"
+    cycles = [f"202612{10 + (i // 4):02d}_{(i % 4) * 6:02d}z" for i in range(14)]
+    for cid in cycles:
+        (sroot / cid).mkdir(parents=True)
+        (sroot / cid / "f000.png").write_bytes(b"PNG")
+    (sroot / "latest.json").write_text(json.dumps({"run_id": cycles[-1]}), encoding="utf-8")
+
+    rep = ArchiveManager.cleanup_and_archive(
+        output_root=out_root,
+        raw_root=raw_root,
+        archive_root=arch_root,
+        models_cfg={"hafsa": {"keep_runs": 12}},
+        settings_cfg={"archive": {"enabled": False}},
+        dry_run=False,
+    )
+    assert len(rep["models"]["hafsa"]["archived"]) == 2
+    assert not (sroot / cycles[0]).exists()
+    assert (sroot / cycles[-1]).exists()

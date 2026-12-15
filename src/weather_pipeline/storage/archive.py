@@ -330,29 +330,25 @@ class ArchiveManager:
                 keep_n = current_days * cycles_per_day
                 cutoff_dt = now - timedelta(days=current_days)
 
-            # Collect all cycle IDs and protected latest.json targets
+            # Collect all cycle IDs and protected latest.json targets (supports both standard & HAFS storm dirs)
             all_cycles: Set[str] = set()
             protected: Set[str] = set()
-            for ldir in model_dir.iterdir():
-                if not ldir.is_dir():
-                    continue
-                for rdir in ldir.iterdir():
-                    if not rdir.is_dir():
-                        continue
-                    for tdir in rdir.iterdir():
-                        if not tdir.is_dir():
-                            continue
-                        lptr = tdir / "latest.json"
-                        if lptr.exists():
-                            try:
-                                rid = json.loads(lptr.read_text(encoding="utf-8")).get("run_id")
-                                if rid:
-                                    protected.add(rid)
-                            except Exception:
-                                pass
-                        for cdir in tdir.iterdir():
-                            if cdir.is_dir():
-                                all_cycles.add(cdir.name)
+            type_dirs = [
+                p for p in model_dir.rglob("*")
+                if p.is_dir() and p.name in ("single", "gif", "video")
+            ]
+            for tdir in type_dirs:
+                lptr = tdir / "latest.json"
+                if lptr.exists():
+                    try:
+                        rid = json.loads(lptr.read_text(encoding="utf-8")).get("run_id")
+                        if rid:
+                            protected.add(rid)
+                    except Exception:
+                        pass
+                for cdir in tdir.iterdir():
+                    if cdir.is_dir():
+                        all_cycles.add(cdir.name)
 
             sorted_cycles = sorted(all_cycles, reverse=True)
             to_archive: List[str] = []
@@ -378,22 +374,14 @@ class ArchiveManager:
                 # Gather all files belonging to cid across model_dir
                 src_files: List[Tuple[Path, Path]] = []
                 cycle_dirs: List[Path] = []
-                for ldir in model_dir.iterdir():
-                    if not ldir.is_dir():
-                        continue
-                    for rdir in ldir.iterdir():
-                        if not rdir.is_dir():
-                            continue
-                        for tdir in rdir.iterdir():
-                            if not tdir.is_dir():
-                                continue
-                            cdir = tdir / cid
-                            if cdir.is_dir():
-                                cycle_dirs.append(cdir)
-                                for f in cdir.rglob("*"):
-                                    if f.is_file() and (not allowed_exts or f.suffix.lower() in allowed_exts):
-                                        rel = f.relative_to(model_dir)
-                                        src_files.append((f, rel))
+                for tdir in type_dirs:
+                    cdir = tdir / cid
+                    if cdir.is_dir():
+                        cycle_dirs.append(cdir)
+                        for f in cdir.rglob("*"):
+                            if f.is_file() and (not allowed_exts or f.suffix.lower() in allowed_exts):
+                                rel = f.relative_to(model_dir)
+                                src_files.append((f, rel))
 
                 cnt, total_bytes = _dir_stats([f for f, _ in src_files])
                 plan_items.append({"cycle": cid, "files": cnt, "bytes": total_bytes})

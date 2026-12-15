@@ -1,21 +1,24 @@
 # =============================================================================
-# Spartan Weather Pipeline - Production Docker Compose (IONOS XL: 4 vCPU, 8 GB RAM)
+# Spartan Weather Pipeline - Production Docker Compose (AWS EC2 m5a.xlarge: 4 vCPU, 16 GB RAM)
+# FUTURE: Provision EC2 (m5a.xlarge, us-east-1), S3 bucket, IAM role, and CloudWatch alarms via Terraform.
 #
-# First-time deploy steps on IONOS server:
-#   1. Install Docker & Docker Compose v2, and mount fast local SSD scratch (e.g. /var/lib/spartan-weather/data).
-#   2. Clone repo and checkout production branch.
-#   3. Copy env template and fill in real AWS S3 / bucket / scratch values:
+# First-time deploy steps on AWS EC2 (Ubuntu, us-east-1, IMDSv2 hop limit 2):
+#   1. Attach EC2 IAM Instance Profile with s3:PutObject, s3:GetObject, s3:ListBucket,
+#      s3:PutObjectTagging (and s3:DeleteObject on _healthcheck/* for check_config.py).
+#      Ensure IMDSv2 hop limit is set to 2 so Docker containers can fetch IAM role credentials.
+#   2. Install Docker & Docker Compose v2; create scratch dir (e.g. /var/lib/spartan-weather/data).
+#   3. Clone repo and checkout release branch.
+#   4. Configure .env (leave AWS_ENDPOINT_URL, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY empty for IAM role):
 #        cp .env.example .env
 #        chmod 600 .env
-#      (Leave AWS_ENDPOINT_URL empty for real AWS S3; set S3_EXPIRE_MODE=tag only after
-#       DevOps applies deploy/s3_lifecycle.json to the bucket.)
-#   4. Build images and run preflight config/S3/Redis/disk check:
+#      Set S3_BUCKET=<your-bucket>, S3_EXPIRE_MODE=tag (after DevOps merges deploy/s3_lifecycle.json).
+#   5. Build images and run preflight config/S3/Redis/disk check:
 #        docker compose -f docker-compose.prod.yml build
 #        docker compose -f docker-compose.prod.yml up -d redis
 #        docker compose -f docker-compose.prod.yml run --rm scheduler python scripts/check_config.py
-#   5. Start all services:
+#   6. Start all services:
 #        docker compose -f docker-compose.prod.yml up -d
-#   6. Monitor logs & container memory:
+#   7. Monitor logs & container memory:
 #        docker compose -f docker-compose.prod.yml ps
 #        docker stats --no-stream
 # =============================================================================
@@ -31,6 +34,7 @@ x-common-env: &common-env
     - path: .env
       required: false
   environment:
+    PIPELINE_MODELS: ${PIPELINE_MODELS:-gfs,hrrr,hafsa,hafsb}
     STORAGE_BACKEND: ${STORAGE_BACKEND:-s3}
     QUEUE_BACKEND: celery
     CELERY_BROKER_URL: ${CELERY_BROKER_URL:-redis://redis:6379/0}
@@ -38,14 +42,12 @@ x-common-env: &common-env
     S3_PREFIX: ${S3_PREFIX:-weather-output}
     AWS_REGION: ${AWS_REGION:-us-east-1}
     AWS_ENDPOINT_URL: ${AWS_ENDPOINT_URL:-}
-    AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
-    AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
     PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
     S3_KEEP_RUNS: ${S3_KEEP_RUNS:-12}
     S3_EXPIRE_MODE: ${S3_EXPIRE_MODE:-none}
     SCRATCH_DIR: /app/scratch
-    RAW_MAX_AGE_HOURS: ${RAW_MAX_AGE_HOURS:-2}
-    MIN_FREE_DISK_GB: ${MIN_FREE_DISK_GB:-5.0}
+    RAW_MAX_AGE_HOURS: ${RAW_MAX_AGE_HOURS:-48}
+    MIN_FREE_DISK_GB: ${MIN_FREE_DISK_GB:-8.0}
     CELERY_CONCURRENCY: ${CELERY_CONCURRENCY:-3}
     TZ: ${TZ:-UTC}
     LOG_LEVEL: ${LOG_LEVEL:-INFO}
@@ -58,8 +60,8 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    mem_limit: ${REDIS_MEM_LIMIT:-384m}
-    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
+    mem_limit: ${REDIS_MEM_LIMIT:-512m}
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "384mb", "--maxmemory-policy", "noeviction"]
     volumes:
       - redis-data:/data
     healthcheck:
@@ -74,7 +76,7 @@ services:
       context: .
       dockerfile: Dockerfile
     restart: unless-stopped
-    mem_limit: ${SCHEDULER_MEM_LIMIT:-768m}
+    mem_limit: ${SCHEDULER_MEM_LIMIT:-1024m}
     <<: *common-env
     depends_on:
       redis:
@@ -97,7 +99,7 @@ services:
       context: .
       dockerfile: Dockerfile
     restart: unless-stopped
-    mem_limit: ${DOWNLOAD_WORKER_MEM_LIMIT:-1024m}
+    mem_limit: ${DOWNLOAD_WORKER_MEM_LIMIT:-1536m}
     <<: *common-env
     depends_on:
       redis:
@@ -119,7 +121,7 @@ services:
       context: .
       dockerfile: Dockerfile
     restart: unless-stopped
-    mem_limit: ${RENDER_WORKER_MEM_LIMIT:-3584m}
+    mem_limit: ${RENDER_WORKER_MEM_LIMIT:-10240m}
     <<: *common-env
     depends_on:
       redis:

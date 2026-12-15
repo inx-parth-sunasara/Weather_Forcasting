@@ -59,8 +59,14 @@ class S3StorageBackend(BaseStorageBackend):
 
     def _get_client(self) -> Any:
         if self._s3_client is None:
+            import os
             import boto3
             from botocore.config import Config
+
+            # Strip empty AWS credential env vars so boto3/botocore falls back to EC2 IAM role (IMDSv2).
+            for env_k in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"):
+                if env_k in os.environ and not os.environ[env_k].strip():
+                    os.environ.pop(env_k, None)
 
             cfg = Config(
                 max_pool_connections=max(10, self.upload_workers * 2),
