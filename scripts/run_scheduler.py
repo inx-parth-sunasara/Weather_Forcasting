@@ -12,6 +12,7 @@ if str(PROJECT_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
 from weather_pipeline.scheduler.runner import SchedulerRunner  # noqa: E402
+from weather_pipeline.scheduler.state import per_model_state_enabled, scheduler_lane_for_model  # noqa: E402
 
 
 def main() -> None:
@@ -37,7 +38,16 @@ def main() -> None:
     models = [m.strip() for m in args.model.split(",") if m.strip()] if args.model else None
     cycles_override = {m: [args.cycle] for m in (models or [])} if args.cycle and models else None
 
-    runner = SchedulerRunner(project_root=PROJECT_ROOT)
+    lane = None
+    if per_model_state_enabled():
+        lanes = sorted({scheduler_lane_for_model(m) for m in (models or [])})
+        if len(lanes) != 1:
+            ap.error(
+                "SCHEDULER_PER_MODEL_STATE=1 needs --model with models from exactly one lane "
+                f"(hrrr | gfs | rrfs | hafsa,hafsb); got lanes={lanes or 'none'}"
+            )
+        lane = lanes[0]
+    runner = SchedulerRunner(project_root=PROJECT_ROOT, lane=lane)
     if args.loop:
         runner.run_loop(models=models, profile=args.profile, mode=args.mode, dry_run=args.dry_run, no_video=args.no_video, cycles_override=cycles_override)
     else:

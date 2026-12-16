@@ -12,13 +12,25 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import yaml
 
+from ..core.logging import get_logger
+from ..ingestion.cycle_resolver import expand_hour_spec
 from ..pipeline.latest_runner import run_latest
 from ..sources.aws_s3 import AWSS3Source
 from ..sources.hafs_adapter import HAFSAdapter
 from ..sources.noaa_nomads import NOAANOMADSSource
-from ..queue.job_queue import model_queue_priority
+from ..queue.job_queue import loop_queue_for_model, model_queue_priority, render_queue_for_model
 from .events import append_event, resolve_events_path
-from .state import JsonLineLogger, SchedulerStateStore, write_heartbeat
+from .state import (
+    JsonLineLogger,
+    SchedulerStateStore,
+    heartbeat_file_for_lane,
+    scheduler_lane_for_model,
+    state_file_for_lane,
+    write_heartbeat,
+)
+
+
+logger = get_logger(__name__)
 
 
 def _parse_iso(ts: Optional[str]) -> Optional[datetime]:
@@ -77,10 +89,13 @@ def get_profile_hours_and_layers(
         ch = str(cycle_id).split("_")[-1].lower().rstrip("z").zfill(2)
         if ch in by_cyc and isinstance(by_cyc[ch], dict):
             fsched = dict(by_cyc[ch])
-    start = int(fsched.get("start", 0))
-    end = int(fsched.get("end", 24))
-    step = int(fsched.get("step", 3))
-    hours = list(range(start, end + 1, step))
+    if fsched.get("ranges") or fsched.get("values"):
+        hours = expand_hour_spec(fsched)
+    else:
+        start = int(fsched.get("start", 0))
+        end = int(fsched.get("end", 24))
+        step = int(fsched.get("step", 3))
+        hours = list(range(start, end + 1, step))
 
     if profile == "smoke":
         active = active[:6]
@@ -98,6 +113,15 @@ def get_profile_hours_and_layers(
     return hours, active
 
 
+
+def _queue_supports_is_done(queue: Any) -> bool:
+    """True when the queue implements a non-blocking per-handle is_done (real JobQueue backends)."""
+    from ..queue.job_queue import JobQueue
+
+    fn = getattr(type(queue), "is_done", None)
+    return callable(fn) and fn is not JobQueue.is_done
+
+
 class SchedulerRunner:
     """Polls available cycles/hours, calls latest_runner incrementally, and prunes old cycles."""
 
@@ -108,8 +132,11 @@ class SchedulerRunner:
         run_latest_fn: Optional[Callable[..., Dict[str, Any]]] = None,
         idx_checker: Optional[Callable[[str, str, int], bool]] = None,
         hafs_discoverer: Optional[Callable[[str, datetime], List[Dict[str, Any]]]] = None,
+        lane: Optional[str] = None,
     ) -> None:
+        """`lane` (hrrr/gfs/rrfs/hafs) gives this scheduler its own state + heartbeat file."""
         self.project_root = Path(project_root)
+        self.lane = str(lane).strip().lower() if lane else None
         self.now_fn = now_fn or (lambda: datetime.now(timezone.utc))
         self.run_latest_fn = run_latest_fn or run_latest
         self.idx_checker = idx_checker
@@ -132,8 +159,8 @@ class SchedulerRunner:
             if not hb_file.is_absolute():
                 hb_file = self.project_root / hb_file
         state_dir.mkdir(parents=True, exist_ok=True)
-        self.state_store = SchedulerStateStore(state_dir / "scheduler_state.json")
-        self.heartbeat_file = hb_file
+        self.state_store = SchedulerStateStore(state_file_for_lane(state_dir, self.lane))
+        self.heartbeat_file = heartbeat_file_for_lane(hb_file, self.lane)
 
     def _default_idx_available(self, model: str, cycle_id: str, hour: int) -> bool:
         mcfg = self.models_cfg[model]
@@ -645,7 +672,7 @@ class SchedulerRunner:
                                     layer=lid,
                                     profile=profile,
                                     mode=mode,
-                                    queue_name="render",
+                                    queue_name=render_queue_for_model(model),
                                 )
                             )
                 continue
@@ -695,7 +722,7 @@ class SchedulerRunner:
                                 layer=lid,
                                 profile=profile,
                                 mode=mode,
-                                queue_name="render",
+                                queue_name=render_queue_for_model(model),
                             )
                         )
 
@@ -872,11 +899,11 @@ class SchedulerRunner:
                 )
                 for (mk, cyc, hr), lids in sorted_groups
             ]
-            if dl_handles:
-                queue.wait_all(dl_handles)
-
-            batch_handles = [
-                queue.enqueue(
+            # Chain download hour N -> render hour N: each hour's batch render is enqueued the moment
+            # its download finishes, instead of waiting for every download of the pass.
+            def _enqueue_batch(group_key: Tuple[str, str, int], lids: List[str]) -> Any:
+                mk, cyc, hr = group_key
+                return queue.enqueue(
                     JobSpec(
                         job_id=f"batch:{mk}:{cyc}:{hr:03d}",
                         job_type="frame",
@@ -886,7 +913,7 @@ class SchedulerRunner:
                         hour=hr,
                         profile=profile,
                         mode=mode,
-                        queue_name="render",
+                        queue_name=render_queue_for_model(mk),
                         priority=model_queue_priority(mk),
                     ),
                     execute_hour_batch_job,
@@ -900,8 +927,24 @@ class SchedulerRunner:
                     {lid: loop_meta_by_layer[(mk, cyc, lid)] for lid in lids if (mk, cyc, lid) in loop_meta_by_layer},
                     finalize_meta_by_cycle.get((mk, cyc)),
                 )
-                for (mk, cyc, hr), lids in sorted_groups
-            ]
+
+            batch_handles: List[Any] = []
+            if dl_handles and _queue_supports_is_done(queue):
+                pending_dl = list(zip(sorted_groups, dl_handles))
+                while pending_dl:
+                    still_waiting = []
+                    for (gkey, glids), dl_h in pending_dl:
+                        if queue.is_done(dl_h):
+                            batch_handles.append(_enqueue_batch(gkey, glids))
+                        else:
+                            still_waiting.append(((gkey, glids), dl_h))
+                    if still_waiting and len(still_waiting) == len(pending_dl):
+                        time.sleep(0.5)
+                    pending_dl = still_waiting
+            else:
+                if dl_handles:
+                    queue.wait_all(dl_handles)
+                batch_handles = [_enqueue_batch(gkey, glids) for gkey, glids in sorted_groups]
             for job, rep, exc in queue.wait_all(batch_handles):
                 lids_in_batch = hour_groups[(job.model, job.cycle, int(job.hour))]
                 if exc is not None:
@@ -996,7 +1039,7 @@ class SchedulerRunner:
                         hours=pub_hrs,
                         profile=profile,
                         mode=mode,
-                        queue_name="loop",
+                        queue_name=loop_queue_for_model(model),
                     )
                     loop_handles.append(
                         queue.enqueue(
@@ -1060,8 +1103,39 @@ class SchedulerRunner:
         self.state_store.save()
         return summary
 
+    def check_models_in_lane(self, models: Optional[Sequence[str]]) -> None:
+        """Refuse to run models that belong to another lane (their state would be split)."""
+        if not self.lane:
+            return
+        if not models:
+            raise ValueError(f"Scheduler lane {self.lane!r} requires --model")
+        foreign = [m for m in models if scheduler_lane_for_model(m) != self.lane]
+        if foreign:
+            raise ValueError(f"Models {foreign} do not belong to scheduler lane {self.lane!r}")
+
+    def _start_heartbeat_thread(self, interval_s: float = 60.0) -> None:
+        """Keep the heartbeat fresh while a long pass waits on workers (process liveness)."""
+        import threading
+
+        def _beat() -> None:
+            while True:
+                try:
+                    write_heartbeat(self.heartbeat_file)
+                except Exception as exc:  # never kill the scheduler over a heartbeat write
+                    logger.warning("Heartbeat write failed: %s", exc)
+                time.sleep(interval_s)
+
+        threading.Thread(target=_beat, name=f"heartbeat-{self.lane or 'all'}", daemon=True).start()
+
     def run_loop(self, **kwargs: Any) -> None:
-        poll_s = max(10, int(self.sched_cfg.get("poll_interval_min", 10)) * 60)
+        poll_min = float(os.environ.get("SCHEDULER_POLL_MIN") or self.sched_cfg.get("poll_interval_min", 10))
+        poll_s = max(10.0, poll_min * 60.0)
+        self.check_models_in_lane(kwargs.get("models"))
+        self._start_heartbeat_thread()
         while True:
-            self.run_once(**kwargs)
+            try:
+                self.run_once(**kwargs)
+            except Exception as exc:
+                # One failed pass must not kill this model's scheduler; the next poll retries.
+                logger.exception("Scheduler pass failed (lane=%s): %s", self.lane or "all", exc)
             time.sleep(poll_s)

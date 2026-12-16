@@ -22,6 +22,11 @@ celery_app.conf.update(
         Queue("download"),
         Queue("render"),
         Queue("loop"),
+        # Worker lanes (RENDER_LANES=1): fast = HRRR/HAFS, bulk = GFS/RRFS
+        Queue("render_fast"),
+        Queue("loop_fast"),
+        Queue("render_bulk"),
+        Queue("loop_bulk"),
     ),
     task_default_queue="render",
     task_default_priority=5,
@@ -36,6 +41,8 @@ celery_app.conf.update(
     task_time_limit=900,
     task_soft_time_limit=840,
     worker_max_tasks_per_child=50,
+    # Replace a pool child after a task once its RSS exceeds this (KiB); 0/unset = off.
+    worker_max_memory_per_child=int(os.environ.get("CELERY_MAX_MEMORY_PER_CHILD_KB") or 0) or None,
     result_expires=86400,
     task_serializer="json",
     result_serializer="json",

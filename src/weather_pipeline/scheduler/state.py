@@ -6,7 +6,7 @@ import json
 import os
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 
 def utc_now_iso(now_dt: Optional[datetime] = None) -> str:
@@ -191,3 +191,41 @@ def write_heartbeat(heartbeat_path: Path, now_dt: Optional[datetime] = None) -> 
     tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     os.replace(tmp, heartbeat_path)
     return heartbeat_path
+
+
+# --- Per-model scheduler lanes -------------------------------------------------
+# One scheduler process per lane (hrrr, gfs, rrfs, hafs) so no model's pass blocks another.
+# Enabled with SCHEDULER_PER_MODEL_STATE=1 (docker-compose.prod.yml); otherwise the legacy single
+# scheduler_state.json / heartbeat.json is used.
+_LANE_BY_MODEL = {"hafsa": "hafs", "hafsb": "hafs"}
+
+
+def scheduler_lane_for_model(model: str) -> str:
+    base = str(model or "").split("/")[0].strip().lower()
+    return _LANE_BY_MODEL.get(base, base)
+
+
+def per_model_state_enabled() -> bool:
+    return str(os.environ.get("SCHEDULER_PER_MODEL_STATE", "")).strip().lower() in ("1", "true", "yes", "on")
+
+
+def state_file_for_lane(state_dir: Path, lane: Optional[str]) -> Path:
+    return Path(state_dir) / (f"scheduler_state.{lane}.json" if lane else "scheduler_state.json")
+
+
+def heartbeat_file_for_lane(default_heartbeat: Path, lane: Optional[str]) -> Path:
+    hb = Path(default_heartbeat)
+    return hb.with_name(f"heartbeat.{lane}.json") if lane else hb
+
+
+def state_file_for_model(state_dir: Path, model: str) -> Path:
+    """State file a worker task must use for `model` (lane file when per-model state is enabled)."""
+    return state_file_for_lane(state_dir, scheduler_lane_for_model(model) if per_model_state_enabled() else None)
+
+
+def all_state_files(state_dir: Path) -> List[Path]:
+    """Every scheduler state file in `state_dir` (legacy + per-lane), excluding temp files."""
+    d = Path(state_dir)
+    if not d.is_dir():
+        return []
+    return sorted(p for p in d.glob("scheduler_state*.json") if p.is_file() and not p.name.endswith(".tmp"))

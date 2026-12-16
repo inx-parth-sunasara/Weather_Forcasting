@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from ..scheduler.events import append_event, resolve_events_path
-from .job_queue import model_queue_priority
+from .job_queue import loop_queue_for_model, model_queue_priority
 
 logger = logging.getLogger(__name__)
 
@@ -62,12 +62,12 @@ def _is_cycle_superseded(
             pass
     try:
         from ..core.config import get_runtime_env_config, load_yaml
-        from ..scheduler.state import SchedulerStateStore
+        from ..scheduler.state import SchedulerStateStore, state_file_for_model
 
         project_root = Path(project_root_str)
         settings_cfg = load_yaml(project_root / "config" / "settings.yaml")
         env_cfg = get_runtime_env_config(settings_cfg, project_root=project_root)
-        st = SchedulerStateStore(env_cfg.state_dir / "scheduler_state.json")
+        st = SchedulerStateStore(state_file_for_model(env_cfg.state_dir, model))
         if st.is_cycle_superseded(model, cycle):
             return True
     except Exception:
@@ -148,7 +148,7 @@ def _tick_cycle_finalize(
 
             res = task_execute_finalize_cycle_job.apply_async(
                 args=(project_root_str, model, cycle, expected_spec, profile, mode),
-                queue="loop",
+                queue=loop_queue_for_model(model),
                 priority=model_queue_priority(model),
             )
             return str(res.id)
@@ -226,7 +226,7 @@ def _dispatch_immediate_loop(
 
             res = task_execute_loop_job.apply_async(
                 args=(project_root_str, model, cycle, layer, hours, profile, mode, finalize_meta),
-                queue="loop",
+                queue=loop_queue_for_model(model),
                 priority=model_queue_priority(model),
             )
             return str(res.id)
@@ -765,8 +765,8 @@ def execute_finalize_cycle_job(
     """
     from ..core.config import get_runtime_env_config, load_yaml
     from ..pipeline.latest_runner import read_old_latest_cycle, update_pointers_if_valid
-    from ..scheduler.state import SchedulerStateStore
-    from ..storage.archive import ArchiveManager, manage_s3_runs_index, write_model_runs_index
+    from ..scheduler.state import SchedulerStateStore, state_file_for_model
+    from ..storage.archive import ArchiveManager, manage_s3_runs_index, resolve_keep_runs, write_model_runs_index
     from ..storage.local_storage import LocalStorageBackend
 
     project_root = Path(project_root_str)
@@ -939,7 +939,7 @@ def execute_finalize_cycle_job(
                 manifest_rel_path=None,
                 pointer_rel_paths=runs_ptrs_to_upload,
             )
-        keep_n = int(os.environ.get("S3_KEEP_RUNS") or models_cfg.get(model, {}).get("keep_runs", 12))
+        keep_n = resolve_keep_runs(models_cfg.get(model.split("/")[0]))
         manage_s3_runs_index(
             s3_backend=s3_backend,
             model_path=model_path,
@@ -957,7 +957,7 @@ def execute_finalize_cycle_job(
 
         # Mark cycle complete in state store
         state_dir = env_cfg.scratch_dir / "state"
-        store = SchedulerStateStore(state_dir / "scheduler_state.json")
+        store = SchedulerStateStore(state_file_for_model(state_dir, model))
         store.mark_cycle_complete(model, cycle)
         store.save()
 
@@ -1012,7 +1012,7 @@ def execute_finalize_cycle_job(
             )
             if not missing:
                 state_dir = env_cfg.scratch_dir / "state"
-                store = SchedulerStateStore(state_dir / "scheduler_state.json")
+                store = SchedulerStateStore(state_file_for_model(state_dir, model))
                 store.mark_cycle_complete(model, cycle)
                 store.save()
                 # Delete local raw GRIB/.idx files for this finalized cycle (keep output_root in local mode)

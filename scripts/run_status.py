@@ -88,11 +88,24 @@ def _storage_counts(settings_cfg: Dict[str, Any]) -> Tuple[str, Dict[str, Dict[s
 def main() -> None:
     settings_cfg = _load_yaml(PROJECT_ROOT / "config" / "settings.yaml")
     models_cfg = _load_yaml(PROJECT_ROOT / "config" / "models.yaml").get("models") or {}
-    state_path = Path(os.environ.get("STATE_FILE") or (PROJECT_ROOT / "data" / "state" / "scheduler_state.json"))
-    if not state_path.exists():
-        print(f"ERROR: State file not found: {state_path}", file=sys.stderr)
+    if os.environ.get("STATE_FILE"):
+        state_paths = [Path(os.environ["STATE_FILE"])]
+    else:
+        # Legacy scheduler_state.json plus per-lane scheduler_state.<lane>.json files
+        state_dir = Path(os.environ["SCRATCH_DIR"]) / "state" if os.environ.get("SCRATCH_DIR") else PROJECT_ROOT / "data" / "state"
+        state_paths = sorted(p for p in state_dir.glob("scheduler_state*.json") if p.is_file())
+    state_paths = [p for p in state_paths if p.exists()]
+    if not state_paths:
+        print("ERROR: No scheduler state file found", file=sys.stderr)
         sys.exit(1)
-    state = json.loads(state_path.read_text(encoding="utf-8"))
+    state: dict = {}
+    for sp in state_paths:
+        part = json.loads(sp.read_text(encoding="utf-8"))
+        for key, val in part.items():
+            if isinstance(val, dict):
+                state.setdefault(key, {}).update(val)
+            else:
+                state[key] = val
 
     try:
         q_desc, q_len, w_total, w_busy = _redis_stats(settings_cfg)

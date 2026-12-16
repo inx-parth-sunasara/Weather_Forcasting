@@ -31,6 +31,33 @@ def model_queue_priority(model: str) -> int:
     }.get(base, 6)
 
 
+# --- Worker lanes --------------------------------------------------------------
+# With RENDER_LANES=1 (docker-compose.prod.yml) fast models (HRRR, HAFS) and bulk models (GFS, RRFS)
+# use separate Celery queues and workers, so a long GFS render or ffmpeg job never holds a slot that
+# HRRR is waiting for. Without it every model uses the shared "render"/"loop" queues (dev compose).
+_WORKER_LANE_BY_MODEL = {"hrrr": "fast", "hafsa": "fast", "hafsb": "fast", "gfs": "bulk", "rrfs": "bulk"}
+LANE_QUEUES = ("render_fast", "loop_fast", "render_bulk", "loop_bulk")
+
+
+def render_lanes_enabled() -> bool:
+    return str(os.environ.get("RENDER_LANES", "")).strip().lower() in ("1", "true", "yes", "on")
+
+
+def worker_lane_for_model(model: str) -> str:
+    """'fast' (HRRR, HAFS) or 'bulk' (GFS, RRFS, and any new model by default)."""
+    base = str(model or "").split("/")[0].strip().lower()
+    return _WORKER_LANE_BY_MODEL.get(base, "bulk")
+
+
+def render_queue_for_model(model: str) -> str:
+    return f"render_{worker_lane_for_model(model)}" if render_lanes_enabled() else "render"
+
+
+def loop_queue_for_model(model: str) -> str:
+    """Queue for GIF/MP4 loop jobs and the atomic cycle finalize of `model`."""
+    return f"loop_{worker_lane_for_model(model)}" if render_lanes_enabled() else "loop"
+
+
 @dataclass
 class JobSpec:
     job_id: str
@@ -84,6 +111,10 @@ class JobQueue(ABC):
     @abstractmethod
     def backend_name(self) -> str:
         """Return 'local' or 'redis'."""
+
+    def is_done(self, handle: Any) -> bool:
+        """Non-blocking: True once the job behind `handle` has finished (success or failure)."""
+        raise NotImplementedError
 
 
 class LocalJobQueue(JobQueue):
@@ -145,6 +176,9 @@ class LocalJobQueue(JobQueue):
                 heapq.heappush(self._pending, (prio, self._seq, job, fn, args, kwargs, outer_fut))
         return outer_fut
 
+    def is_done(self, handle: Future[Any]) -> bool:
+        return handle.done()
+
     def wait_all(
         self,
         handles: Sequence[Future[Any]],
@@ -197,6 +231,9 @@ class RedisRQQueue(JobQueue):
             pass
         rq_job = q.enqueue(fn, *args, job_id=jid, result_ttl=3600, failure_ttl=3600, **kwargs)
         return (job, rq_job)
+
+    def is_done(self, handle: Tuple[JobSpec, Any]) -> bool:
+        return handle[1].get_status(refresh=True) in ("finished", "failed", "stopped", "canceled")
 
     def wait_all(
         self,
@@ -273,7 +310,7 @@ class CeleryQueue(JobQueue):
             task_name = "weather_pipeline.execute_hour_batch_job"
         else:
             task_name = "weather_pipeline.execute_frame_job"
-        qname = job.queue_name or ("loop" if job.job_type == "loop" else "render")
+        qname = job.queue_name or (loop_queue_for_model(job.model) if job.job_type == "loop" else render_queue_for_model(job.model))
         prio = int(job.priority if job.priority is not None else model_queue_priority(job.model))
         send_kwargs: Dict[str, Any] = {
             "args": list(args),
@@ -290,6 +327,9 @@ class CeleryQueue(JobQueue):
             send_kwargs["priority"] = prio
         async_res = self.app.send_task(task_name, **send_kwargs)
         return (job, async_res)
+
+    def is_done(self, handle: Tuple[JobSpec, Any]) -> bool:
+        return bool(handle[1].ready())
 
     def wait_all(
         self,
