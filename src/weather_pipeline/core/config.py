@@ -92,7 +92,8 @@ def get_runtime_env_config(
     if expire_mode not in ("none", "tag"):
         raise ValueError(f"Invalid S3_EXPIRE_MODE={expire_mode!r}; expected 'none' or 'tag'")
 
-    s3_keep_runs = max(1, int(os.environ.get("S3_KEEP_RUNS") or s3_cfg.get("keep_runs", 12)))
+    # Retention is per model (models.yaml keep_runs); S3_KEEP_RUNS env is no longer honoured.
+    s3_keep_runs = max(1, int(s3_cfg.get("keep_runs", 12)))
     pm_raw = (os.environ.get("PIPELINE_MODELS") or "gfs,hrrr,hafsa,hafsb").strip()
     pipeline_models = tuple(m.strip().lower() for m in pm_raw.split(",") if m.strip())
 

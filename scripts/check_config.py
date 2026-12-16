@@ -133,10 +133,16 @@ def main() -> int:
     print(
         f"[CFG]   backend={env_cfg.storage_backend} region={env_cfg.aws_region} "
         f"s3_bucket={env_cfg.s3_bucket or '(unset)'} expire_mode={env_cfg.s3_expire_mode} "
-        f"keep_runs={env_cfg.s3_keep_runs} concurrency={env_cfg.celery_concurrency} "
+        f"concurrency={env_cfg.celery_concurrency} "
         f"raw_max_age_h={env_cfg.raw_max_age_hours} "
         f"aws_keys={'set' if os.environ.get('AWS_ACCESS_KEY_ID') else 'iam-or-unset'}"
     )
+    models_cfg = (load_yaml(PROJECT_ROOT / "config" / "models.yaml") or {}).get("models", {})
+    from weather_pipeline.storage.archive import resolve_keep_runs  # noqa: E402
+
+    print("[CFG]   keep_runs per model: " + ", ".join(f"{m}={resolve_keep_runs(c)}" for m, c in models_cfg.items()))
+    if os.environ.get("S3_KEEP_RUNS"):
+        print("[CFG]   WARN: S3_KEEP_RUNS is set but ignored; set keep_runs per model in config/models.yaml")
 
     ok = check_scratch_disk(env_cfg.scratch_dir, env_cfg.min_free_disk_gb)
     if not args.skip_redis:

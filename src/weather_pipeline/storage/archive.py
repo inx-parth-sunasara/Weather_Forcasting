@@ -37,6 +37,20 @@ def _dir_stats(paths: Sequence[Path]) -> Tuple[int, int]:
     return cnt, total
 
 
+DEFAULT_KEEP_RUNS = 12
+
+
+def resolve_keep_runs(model_cfg: Optional[Dict[str, Any]]) -> int:
+    """Per-model S3 run retention from models.yaml ``keep_runs`` (default 12).
+
+    The old global ``S3_KEEP_RUNS`` env override is intentionally not read: each model keeps its own count.
+    """
+    try:
+        return max(1, int((model_cfg or {}).get("keep_runs") or DEFAULT_KEEP_RUNS))
+    except (TypeError, ValueError):
+        return DEFAULT_KEEP_RUNS
+
+
 def write_model_runs_index(
     output_root: Path,
     model: str,
@@ -142,7 +156,7 @@ def write_model_runs_index(
     os.replace(tmp, out_path)
 
     if s3_backend is not None:
-        keep_n = int(os.environ.get("S3_KEEP_RUNS") or model_cfg.get("keep_runs", 12))
+        keep_n = resolve_keep_runs(model_cfg)
         manage_s3_runs_index(
             s3_backend=s3_backend,
             model_path=model,
@@ -239,10 +253,25 @@ def manage_s3_runs_index(
 
 
 def _load_active_cycles_from_state(state_file: Optional[Path]) -> Set[Tuple[str, str]]:
-    """Return {(model, cycle_id)} for cycles still running or queued in scheduler_state.json."""
+    """Return {(model, cycle_id)} still running or queued, across every scheduler state file.
+
+    With per-model schedulers each lane has its own ``scheduler_state.<lane>.json``; all files in
+    the same directory are read so one lane's cleanup never ignores another lane's active cycles.
+    """
     active: Set[Tuple[str, str]] = set()
-    if state_file is None or not state_file.is_file():
+    if state_file is None:
         return active
+    from ..scheduler.state import all_state_files
+
+    files = {Path(state_file)} if Path(state_file).is_file() else set()
+    files.update(all_state_files(Path(state_file).parent))
+    for sf in sorted(files):
+        active.update(_load_active_cycles_from_one_state(sf))
+    return active
+
+
+def _load_active_cycles_from_one_state(state_file: Path) -> Set[Tuple[str, str]]:
+    active: Set[Tuple[str, str]] = set()
     try:
         data = json.loads(state_file.read_text(encoding="utf-8"))
         complete_map = data.get("complete_cycles") or {}
@@ -253,7 +282,8 @@ def _load_active_cycles_from_state(state_file: Optional[Path]) -> Set[Tuple[str,
             completed_set = set(comp_raw.keys() if isinstance(comp_raw, dict) else (comp_raw or []))
             cycles_dict = mrec.get("cycles") if isinstance(mrec.get("cycles"), dict) else mrec
             for cid, crec in cycles_dict.items():
-                if cid in completed_set:
+                # SchedulerStateStore writes complete_cycles as {"<model>:<cycle>": {...}}
+                if cid in completed_set or f"{model}:{cid}" in complete_map:
                     continue
                 if isinstance(crec, dict) and crec.get("completed_at"):
                     continue

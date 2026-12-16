@@ -2521,8 +2521,8 @@ def run_latest(
                     r["status"] in ("UPDATED", "KEPT_NEWER", "SKIPPED (already passed)")
                     for r in ctx_res
                 ):
-                    from ..storage.archive import manage_s3_runs_index
-                    keep_n = int(os.environ.get("S3_KEEP_RUNS") or settings.models.get(ctx_model, {}).get("keep_runs", 12))
+                    from ..storage.archive import manage_s3_runs_index, resolve_keep_runs
+                    keep_n = resolve_keep_runs(settings.models.get(str(ctx_model).split("/")[0]))
                     manage_s3_runs_index(
                         s3_backend=s3_backend,
                         model_path=ctx["model_path"],
