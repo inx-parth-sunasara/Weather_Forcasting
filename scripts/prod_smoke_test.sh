@@ -92,7 +92,13 @@ b = build_s3_backend_from_settings(load_yaml(Path("/app/config/settings.yaml")))
 print("1" if any(k.endswith("latest.json") for k in b.list_keys("hrrr")) else "")
 ' 2>/dev/null || true)
       if [[ "$has_latest" == "1" ]]; then
-        echo "1" > "$EARLY_LATEST_FLAG"
+        # The S3 listing above starts a container (~3 s); finalize itself takes ~0.2 s. Re-read the
+        # Redis key AFTER the listing: tasks.py sets finalize_dispatched:* (SET NX) before it enqueues
+        # finalize, so latest.json is early only if the key is still absent now.
+        fin_after=$(docker compose -p "$PROJECT_NAME" -f docker-compose.prod.yml exec -T redis redis-cli KEYS "finalize_dispatched:*" 2>/dev/null | tr -d '\r\n' || true)
+        if [[ -z "$fin_after" ]]; then
+          echo "1 $(date -u +%H:%M:%S) latest.json on S3 with no finalize_dispatched key" > "$EARLY_LATEST_FLAG"
+        fi
       fi
     fi
     sleep 3
@@ -281,7 +287,7 @@ echo "================================================================="
 EARLY_LATEST=0
 if [[ -f "$EARLY_LATEST_FLAG" ]]; then
   EARLY_LATEST=1
-  echo "FAIL: latest.json appeared on S3 BEFORE finalize ran!"
+  echo "FAIL: latest.json appeared on S3 BEFORE finalize ran! ($(cat "$EARLY_LATEST_FLAG"))"
 fi
 
 if [[ $SUMMARY_RC -ne 0 || "$RAW_LEFT" -ne 0 || "$OUT_LEFT" -ne 0 || $OOM_FOUND -ne 0 || $EARLY_LATEST -ne 0 ]]; then
