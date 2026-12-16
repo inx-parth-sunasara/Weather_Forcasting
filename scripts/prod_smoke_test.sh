@@ -2,7 +2,12 @@
 set -euo pipefail
 
 # Production Compose + MinIO smoke test (safe: uses temp SCRATCH_DIR and isolated project/volumes).
-# Uses the real production Celery path: scheduler enqueues -> download-worker & render-worker execute.
+# Uses the real production Celery path with the per-lane layout of docker-compose.prod.yml:
+#   one-shot "scheduler" tools container (SchedulerRunner lane="hrrr") enqueues ->
+#   download-worker (queue download) and worker-fast (queues render_fast + loop_fast) execute.
+# Only the HRRR fast lane is exercised; render-bulk / loop-bulk and the per-model scheduler services are not started.
+# Needs ~6 GB Docker RAM (redis 384m + download 1024m + worker-fast 3072m + tools 1024m + MinIO).
+# worker-fast is capped at 0.9 vCPU, so timings are not comparable with runs before the lane split.
 # Never touches existing ./data/ or existing Docker volumes.
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -23,7 +28,7 @@ dump_service_logs() {
     echo "--- $svc (docker-compose.yml) ---"
     docker compose -p "$PROJECT_NAME" -f docker-compose.yml logs --tail=100 "$svc" 2>&1 || true
   done
-  for svc in redis download-worker render-worker; do
+  for svc in redis download-worker worker-fast; do
     echo "--- $svc (docker-compose.prod.yml) ---"
     docker compose -p "$PROJECT_NAME" -f docker-compose.prod.yml logs --tail=100 "$svc" 2>&1 || true
   done
@@ -56,16 +61,15 @@ export AWS_ENDPOINT_URL="http://minio:9000"
 export AWS_ACCESS_KEY_ID="minioadmin"
 export AWS_SECRET_ACCESS_KEY="minioadmin"
 export S3_EXPIRE_MODE="tag"
-export S3_KEEP_RUNS="12"
 export RAW_MAX_AGE_HOURS="48"
 export MIN_FREE_DISK_GB="1.0"
-export CELERY_CONCURRENCY="3"
 
 echo "[smoke] Project: $PROJECT_NAME | Temp SCRATCH_DIR: $SCRATCH_TMP"
 echo "[smoke] Starting MinIO (docker-compose.yml) and prod Redis/workers (docker-compose.prod.yml)..."
 
 docker compose -p "$PROJECT_NAME" -f docker-compose.yml up -d minio minio-init
-docker compose -p "$PROJECT_NAME" -f docker-compose.prod.yml up -d redis download-worker render-worker
+# HRRR runs on the fast lane (render_fast + loop_fast); bulk lanes are not needed for this smoke test.
+docker compose -p "$PROJECT_NAME" -f docker-compose.prod.yml up -d redis download-worker worker-fast
 
 echo "[smoke] Running scripts/check_config.py..."
 docker compose -p "$PROJECT_NAME" -f docker-compose.prod.yml run --rm -T --entrypoint python scheduler scripts/check_config.py
@@ -115,7 +119,7 @@ def _timeout_handler(signum, frame):
 signal.signal(signal.SIGALRM, _timeout_handler)
 signal.alarm(1800)
 
-runner = SchedulerRunner(project_root=Path("/app"))
+runner = SchedulerRunner(project_root=Path("/app"), lane="hrrr")  # SCHEDULER_PER_MODEL_STATE=1 in prod compose
 hrrr_cfg = runner.models_cfg["hrrr"]
 hrrr_cfg["active_layers"] = ["temperature_2m", "precip_1h"]
 hrrr_cfg["forecast_hours"] = {"start": 0, "end": 12, "step": 1}

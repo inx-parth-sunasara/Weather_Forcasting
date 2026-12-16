@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Local Mac Docker runner using docker-compose.prod.yml with STORAGE_BACKEND=local
+# Local Docker runner using docker-compose.prod.yml with STORAGE_BACKEND=local
 # Usage: ./scripts/local_run.sh {start|status|report|stop}
+# Starts the full per-lane stack: 4 schedulers (hrrr, gfs, rrfs, hafs) + download-worker, worker-fast,
+# render-bulk, loop-bulk. Container limits total 3.5 vCPU / 13 GiB, so Docker needs >= 14 GB RAM
+# (not possible on an 8 GB Mac: benchmark on the m5a.xlarge server instead).
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
@@ -17,7 +20,7 @@ CAFFEINATE_PID_FILE="$REPO_ROOT/data/state/caffeinate.pid"
 export STORAGE_BACKEND="local"
 export QUEUE_BACKEND="celery"
 export SCRATCH_DIR="$REPO_ROOT/data"
-export CELERY_CONCURRENCY="3"
+# Worker concurrency/CPU/memory come from the per-lane values in docker-compose.prod.yml (.env overrides).
 export MIN_FREE_DISK_GB="8.0"
 export RAW_MAX_AGE_HOURS="48"
 export S3_BUCKET="unused-local"
@@ -27,7 +30,6 @@ export AWS_ENDPOINT_URL=""
 export AWS_ACCESS_KEY_ID=""
 export AWS_SECRET_ACCESS_KEY=""
 export PUBLIC_BASE_URL=""
-export S3_KEEP_RUNS="12"
 export S3_EXPIRE_MODE="none"
 export TZ="UTC"
 export LOG_LEVEL="INFO"
@@ -89,9 +91,9 @@ case "$cmd" in
     sleep 2
     _dc exec -T redis redis-cli FLUSHDB >/dev/null || true
     mkdir -p "$REPO_ROOT/data/state" "$REPO_ROOT/data/raw" "$REPO_ROOT/data/output" "$REPO_ROOT/data/archive" "$REPORTS_DIR"
-    rm -f "$REPO_ROOT/data/state/scheduler_state.json" "$REPO_ROOT/data/state/heartbeat.json"
-    echo "[local_run] Starting download-worker, render-worker (concurrency=3), and scheduler (--loop)..."
-    _dc up -d download-worker render-worker scheduler
+    rm -f "$REPO_ROOT"/data/state/scheduler_state*.json "$REPO_ROOT"/data/state/heartbeat*.json
+    echo "[local_run] Starting workers (download, worker-fast, render-bulk, loop-bulk) and per-model schedulers..."
+    _dc up -d download-worker worker-fast render-bulk loop-bulk scheduler-hrrr scheduler-gfs scheduler-rrfs scheduler-hafs
     _start_samplers
     echo "[local_run] Started. Run '$0 status' to monitor, '$0 report' for metrics, '$0 stop' to stop."
     ;;
@@ -100,7 +102,7 @@ case "$cmd" in
     echo "==================== LOCAL RUN STATUS ===================="
     df -h "$REPO_ROOT" | awk 'NR==1 || NR==2 {print}'
     echo "--- Redis Queues ---"
-    for q in download render loop; do
+    for q in download render_fast loop_fast render_bulk loop_bulk; do
       qlen=$(_dc exec -T redis redis-cli LLEN "$q" 2>/dev/null | tr -d '\r' || echo "?")
       echo "  queue[$q]: $qlen"
     done
@@ -109,13 +111,25 @@ case "$cmd" in
 import json
 from pathlib import Path
 
+def _load_state(state_dir):
+    """Merge legacy scheduler_state.json and per-lane scheduler_state.<lane>.json files."""
+    merged = {}
+    for sp in sorted(state_dir.glob("scheduler_state*.json")):
+        try:
+            part = json.loads(sp.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        for key, val in part.items():
+            if isinstance(val, dict):
+                merged.setdefault(key, {}).update(val)
+    return merged
+
 root = Path(".")
-state_path = root / "data" / "state" / "scheduler_state.json"
 out_root = root / "data" / "output"
-if not state_path.exists():
-    print("  (no scheduler_state.json yet)")
+data = _load_state(root / "data" / "state")
+if not data:
+    print("  (no scheduler_state*.json yet)")
 else:
-    data = json.loads(state_path.read_text(encoding="utf-8"))
     for model, cycles in sorted((data.get("models") or {}).items()):
         if not isinstance(cycles, dict):
             continue
@@ -160,13 +174,24 @@ from pathlib import Path
 root = Path(".")
 out_root = root / "data" / "output"
 raw_root = root / "data" / "raw"
-state_path = root / "data" / "state" / "scheduler_state.json"
 stats_log = Path("$STATS_LOG")
 disk_log = Path("$DISK_LOG")
 
 print("==================== LOCAL RUN REPORT ====================")
 # 1. Per model & cycle file sizes + timings from scheduler_state & manifests
-state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists() else {}
+def _load_state(state_dir):
+    merged = {}
+    for sp in sorted(state_dir.glob("scheduler_state*.json")):
+        try:
+            part = json.loads(sp.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        for key, val in part.items():
+            if isinstance(val, dict):
+                merged.setdefault(key, {}).update(val)
+    return merged
+
+state = _load_state(root / "data" / "state")
 for model, cycles in sorted((state.get("models") or {}).items()):
     if not isinstance(cycles, dict):
         continue
