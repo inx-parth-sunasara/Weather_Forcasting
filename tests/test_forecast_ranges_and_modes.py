@@ -23,8 +23,11 @@ def test_gfs_hour_list_and_layer_overrides():
     gfs_cfg = cfg.models["gfs"]
 
     hrs_temp = CycleResolver.get_hours_for_model(gfs_cfg, cycle="00", layer_id="temperature_2m", layer_cfg=layers["temperature_2m"], model_name="gfs")
-    assert len(hrs_temp) == 129
+    # Pivotal layout: 3-hourly f000-f240 (81) then 6-hourly f246-f384 (24) = 105 frames
+    assert len(hrs_temp) == 105
     assert hrs_temp[0] == 0 and hrs_temp[-1] == 384
+    assert [h for h in hrs_temp if h <= 240] == list(range(0, 241, 3))
+    assert [h for h in hrs_temp if h > 240] == list(range(246, 385, 6))
 
     hrs_p6 = CycleResolver.get_hours_for_model(gfs_cfg, cycle="00", layer_id="precip_6h", layer_cfg=layers["precip_6h"], model_name="gfs")
     assert hrs_p6[0] == 6 and hrs_p6[-1] == 384
@@ -196,3 +199,28 @@ def test_progressive_partial_cycle_then_complete(tmp_path: Path, monkeypatch):
     ptr = json.loads((sdir.parent / "latest.json").read_text())
     assert ptr["run_id"] == run_id
 
+
+
+def test_gfs_scheduler_hours_and_segments_match_105_frame_layout():
+    import yaml
+
+    from weather_pipeline.ingestion.cycle_resolver import expand_hour_spec
+    from weather_pipeline.scheduler.runner import get_profile_hours_and_layers
+
+    cfg = load_config(ROOT / "config")
+    gfs_cfg = cfg.models["gfs"]
+    settings_cfg = yaml.safe_load((ROOT / "config" / "settings.yaml").read_text())
+    hours, _ = get_profile_hours_and_layers("gfs", gfs_cfg, "full", settings_cfg, cycle_id="20261216_00z")
+    assert len(hours) == 105 and 243 not in hours and 246 in hours
+
+    # Every frame belongs to exactly one animation segment, and target_frames match.
+    hrs_set = set(hours)
+    covered = []
+    for seg in gfs_cfg["forecast_schedule"]["animation_segments"]:
+        seg_hrs = [h for h in range(seg["start_hour"], seg["end_hour"] + 1, seg["step"]) if h in hrs_set]
+        assert len(seg_hrs) == seg["target_frames"], seg["name"]
+        covered.extend(seg_hrs)
+    assert sorted(covered) == hours
+
+    # Layer override clips a ranged spec (precip_6h starts at f006).
+    assert expand_hour_spec({**gfs_cfg["forecast_hours"], "start": 6})[:2] == [6, 9]

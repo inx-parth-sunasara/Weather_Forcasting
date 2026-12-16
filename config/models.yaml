@@ -88,6 +88,14 @@ models:
       start: 0
       end: 384
       step: 3
+      # Pivotal layout (client-confirmed 2026-12-16): 3-hourly f000-f240, then 6-hourly f246-f384 = 105 frames.
+      ranges:
+      - start: 0
+        end: 240
+        step: 3
+      - start: 246
+        end: 384
+        step: 6
     layer_hour_overrides:
       precip_3h:
         start: 3
@@ -122,21 +130,21 @@ models:
         end_hour: 213
         step: 3
         target_frames: 24
-      - name: f216-f285
+      - name: f216-f282
         start_hour: 216
-        end_hour: 285
+        end_hour: 282
         step: 3
-        target_frames: 24
+        target_frames: 16
       - name: f288-f336
         start_hour: 288
         end_hour: 336
-        step: 3
-        target_frames: 17
-      - name: f339-f384
-        start_hour: 339
+        step: 6
+        target_frames: 9
+      - name: f342-f384
+        start_hour: 342
         end_hour: 384
-        step: 3
-        target_frames: 16
+        step: 6
+        target_frames: 8
     cycles:
       '00':
         forecast_hours:

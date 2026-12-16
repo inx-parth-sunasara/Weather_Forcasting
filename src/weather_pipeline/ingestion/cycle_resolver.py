@@ -17,6 +17,37 @@ STANDARD_CYCLES = ["18", "12", "06", "00"]
 HOURLY_CYCLES = [f"{h:02d}" for h in range(23, -1, -1)]
 
 
+def expand_hour_spec(hcfg: Dict[str, Any]) -> List[int]:
+    """Expand a forecast-hour spec into a sorted list of hours.
+
+    Supported forms (first match wins):
+      - ``values``: explicit list of hours.
+      - ``ranges``: list of ``{start, end, step}`` blocks (e.g. 3-hourly to f240, then 6-hourly),
+        optionally clipped by a top-level ``start``/``end`` (layer overrides such as precip_6h start=6).
+        A top-level ``step`` is ignored when ``ranges`` is present.
+      - ``start``/``end``/``step``.
+    """
+    if not hcfg:
+        return []
+    if "values" in hcfg:
+        return sorted(int(h) for h in hcfg["values"])
+    if hcfg.get("ranges"):
+        hrs_set = set()
+        for blk in hcfg["ranges"]:
+            b_step = max(1, int(blk.get("step", 1)))
+            hrs_set.update(range(int(blk["start"]), int(blk["end"]) + 1, b_step))
+        hrs = sorted(hrs_set)
+        if "start" in hcfg:
+            hrs = [h for h in hrs if h >= int(hcfg["start"])]
+        if "end" in hcfg:
+            hrs = [h for h in hrs if h <= int(hcfg["end"])]
+        return hrs
+    start = int(hcfg.get("start", 0))
+    end = int(hcfg.get("end", 0))
+    step = max(1, int(hcfg.get("step", 1)))
+    return list(range(start, end + 1, step))
+
+
 class CycleResolver:
     """Resolves the latest available model cycle and verifies forecast hour availability."""
 
@@ -54,13 +85,7 @@ class CycleResolver:
 
         if not hcfg:
             return []
-        if "values" in hcfg:
-            hrs = sorted(int(h) for h in hcfg["values"])
-        else:
-            start = int(hcfg.get("start", 0))
-            end = int(hcfg.get("end", 0))
-            step = max(1, int(hcfg.get("step", 1)))
-            hrs = list(range(start, end + 1, step))
+        hrs = expand_hour_spec(hcfg)
 
         if max_hour is not None:
             hrs = [h for h in hrs if h <= int(max_hour)]
