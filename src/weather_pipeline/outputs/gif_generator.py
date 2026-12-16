@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 from pathlib import Path
 from typing import List, Union, Optional, Dict, Any, Tuple
@@ -11,6 +12,19 @@ from PIL import Image
 from ..core.logging import get_logger
 
 logger = get_logger(__name__)
+
+
+def gif_qc_report_enabled() -> bool:
+    """GIF_QC_REPORT=0 hides the per-frame QC table on stdout. Default on (unchanged). QC still runs and gates."""
+    return os.environ.get("GIF_QC_REPORT", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def gif_qc_frame_stride() -> int:
+    """GIF_QC_FRAME_STRIDE=N checks every Nth frame plus first and last. Default 1 = every frame (unchanged)."""
+    try:
+        return max(1, int(os.environ.get("GIF_QC_FRAME_STRIDE", "1")))
+    except ValueError:
+        return 1
 
 
 class GifGenerator:
@@ -283,8 +297,12 @@ class GifGenerator:
 
             results = []
             failed_frames = []
+            stride = gif_qc_frame_stride()
+            last_idx = len(frame_paths) - 1
 
             for idx, png_path in enumerate(frame_paths):
+                if stride > 1 and idx % stride != 0 and idx != last_idx:
+                    continue
                 gif.seek(idx)
                 gif_frame = gif.convert("RGB")
                 target_w = gif_frame.width
@@ -336,27 +354,28 @@ class GifGenerator:
                     "passed": passed,
                 })
 
-        print("\n================ AUTOMATED GIF QC REPORT ================")
-        hdr = "{:<6} | {:<9} | {:<8} | {:<8} | {:<12} | {:<10} | {:<9} | {}".format(
-            "Frame", "Mean Dist", "P99 Dist", "ColorBar", "Purple Spot", "Teal Spot", "Red Spot", "Status"
-        )
-        print(hdr)
-        print("-" * len(hdr))
-        for r in results:
-            sp = r["spots"]
-            status_str = "PASS" if r["passed"] else "FAIL"
-            row = "{:<6} | {:9.2f} | {:8.2f} | {:8.2f} | {:12.2f} | {:10.2f} | {:9.2f} | {}".format(
-                r["frame"],
-                r["mean_dist"],
-                r["p99_dist"],
-                r["cb_diff"],
-                sp.get("Purple (400, 200)", 0.0),
-                sp.get("Teal (850, 580)", 0.0),
-                sp.get("Red (950, 850)", 0.0),
-                status_str,
+        if gif_qc_report_enabled():
+            print("\n================ AUTOMATED GIF QC REPORT ================")
+            hdr = "{:<6} | {:<9} | {:<8} | {:<8} | {:<12} | {:<10} | {:<9} | {}".format(
+                "Frame", "Mean Dist", "P99 Dist", "ColorBar", "Purple Spot", "Teal Spot", "Red Spot", "Status"
             )
-            print(row)
-        print("-" * len(hdr))
+            print(hdr)
+            print("-" * len(hdr))
+            for r in results:
+                sp = r["spots"]
+                status_str = "PASS" if r["passed"] else "FAIL"
+                row = "{:<6} | {:9.2f} | {:8.2f} | {:8.2f} | {:12.2f} | {:10.2f} | {:9.2f} | {}".format(
+                    r["frame"],
+                    r["mean_dist"],
+                    r["p99_dist"],
+                    r["cb_diff"],
+                    sp.get("Purple (400, 200)", 0.0),
+                    sp.get("Teal (850, 580)", 0.0),
+                    sp.get("Red (950, 850)", 0.0),
+                    status_str,
+                )
+                print(row)
+            print("-" * len(hdr))
 
         if failed_frames:
             raise ValueError(
@@ -364,5 +383,6 @@ class GifGenerator:
                 f"Mean distance threshold: {pass_mean_threshold}, ColorBar threshold: {pass_cb_threshold}"
             )
 
-        print(f"GIF QC: ALL {len(results)} FRAMES PASSED AUTOMATED ACCURACY CRITERIA!")
+        if gif_qc_report_enabled():
+            print(f"GIF QC: ALL {len(results)} FRAMES PASSED AUTOMATED ACCURACY CRITERIA!")
         return results
