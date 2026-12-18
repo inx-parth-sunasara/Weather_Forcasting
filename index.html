@@ -288,11 +288,13 @@
     { id: 'hafsb', label: 'HAFS-B', sub: 'Hurricane' }
   ];
   const PHASE2_ACTIVE = [
-    { id: 'rrfs', label: 'RRFS', sub: 'CONUS 3km' }
+    { id: 'rrfs', label: 'RRFS', sub: 'CONUS 3km' },
+    { id: 'nbm', label: 'NBM', sub: 'CONUS 2.5km' },
+    { id: 'gfswave', label: 'GFS Waves', sub: 'Global 0.25°' }
   ];
   const PHASE2_LOCKED = [
-    'UKMET', 'HIRESW', 'ICON', 'CMC', 'RAP', 'NBM', 'RTMA',
-    'NAVGEM', 'HWRF', 'HMON', 'HREF', 'GFS Waves', 'CFS'
+    'UKMET', 'HIRESW', 'ICON', 'CMC', 'RAP', 'RTMA',
+    'NAVGEM', 'HWRF', 'HMON', 'HREF', 'CFS'
   ];
 
   const state = {
@@ -359,7 +361,7 @@
     const baseParts = useStorm
       ? [state.model, state.storm, state.layer, state.region]
       : [state.model, state.layer, state.region];
-    return 'https://huggingface.co/datasets/Parth121104/spartan-weather-demo-20261204/resolve/main/' + baseParts.join('/') + '/single/' + state.cycle + '/f' + pad3(hour) + '.png';
+    return prefix + baseParts.join('/') + '/single/' + state.cycle + '/f' + pad3(hour) + '.png';
   }
 
   async function loadConfig() {
@@ -590,7 +592,7 @@
     const baseParts = useStorm
       ? [state.model, state.storm, state.layer, state.region]
       : [state.model, state.layer, state.region];
-    return 'https://huggingface.co/datasets/Parth121104/spartan-weather-demo-20261204/resolve/main/' + baseParts.join('/') + '/' + kind + '/' + state.cycle + '/' + fname;
+    return prefix + baseParts.join('/') + '/' + kind + '/' + state.cycle + '/' + fname;
   }
 
   function showEmpty(msg) {
