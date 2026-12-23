@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-22T06:09:08Z",
+  "generated_at": "2026-12-23T05:52:45Z",
   "refresh_interval_s": 60,
   "asset_prefix": "https://huggingface.co/datasets/Parth121104/spartan-weather-demo-20261204/resolve/main/",
   "logo_path": "",
@@ -34683,6 +34683,194 @@
                   "videos": [
                     "temp_700mb_f000-f021.mp4"
                   ],
+                  "status": "complete"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "rtma": {
+      "label": "RTMA",
+      "default_region": "CONUS_hrrr",
+      "status": "active",
+      "note": "",
+      "layers": [
+        {
+          "id": "temperature_2m",
+          "name": "temperature_2m",
+          "group": "Temperature",
+          "palette_status": "verified",
+          "regions": {
+            "CONUS_hrrr": {
+              "cycles": {
+                "20261223_05z": {
+                  "hours": [
+                    0
+                  ],
+                  "gifs": [],
+                  "videos": [],
+                  "status": "complete"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "dewpoint_2m",
+          "name": "dewpoint_2m",
+          "group": "Temperature",
+          "palette_status": "verified",
+          "regions": {
+            "CONUS_hrrr": {
+              "cycles": {
+                "20261223_05z": {
+                  "hours": [
+                    0
+                  ],
+                  "gifs": [],
+                  "videos": [],
+                  "status": "complete"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "wind_chill_heat_index",
+          "name": "wind_chill_heat_index",
+          "group": "Temperature",
+          "palette_status": "verified",
+          "regions": {
+            "CONUS_hrrr": {
+              "cycles": {
+                "20261223_05z": {
+                  "hours": [
+                    0
+                  ],
+                  "gifs": [],
+                  "videos": [],
+                  "status": "complete"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "temp_2m_winds",
+          "name": "temp_2m_winds",
+          "group": "Temperature",
+          "palette_status": "verified",
+          "regions": {
+            "CONUS_hrrr": {
+              "cycles": {
+                "20261223_05z": {
+                  "hours": [
+                    0
+                  ],
+                  "gifs": [],
+                  "videos": [],
+                  "status": "complete"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "dewpoint_2m_winds",
+          "name": "dewpoint_2m_winds",
+          "group": "Temperature",
+          "palette_status": "verified",
+          "regions": {
+            "CONUS_hrrr": {
+              "cycles": {
+                "20261223_05z": {
+                  "hours": [
+                    0
+                  ],
+                  "gifs": [],
+                  "videos": [],
+                  "status": "complete"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "wind_10m_mslp",
+          "name": "wind_10m_mslp",
+          "group": "Wind",
+          "palette_status": "pending_reference",
+          "regions": {
+            "CONUS_hrrr": {
+              "cycles": {
+                "20261223_05z": {
+                  "hours": [
+                    0
+                  ],
+                  "gifs": [],
+                  "videos": [],
+                  "status": "complete"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "gusts_10m",
+          "name": "gusts_10m",
+          "group": "Wind",
+          "palette_status": "temporary_copy",
+          "regions": {
+            "CONUS_hrrr": {
+              "cycles": {
+                "20261223_05z": {
+                  "hours": [
+                    0
+                  ],
+                  "gifs": [],
+                  "videos": [],
+                  "status": "complete"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "cloud_cover_total",
+          "name": "cloud_cover_total",
+          "group": "Precipitation",
+          "palette_status": "verified",
+          "regions": {
+            "CONUS_hrrr": {
+              "cycles": {
+                "20261223_05z": {
+                  "hours": [
+                    0
+                  ],
+                  "gifs": [],
+                  "videos": [],
+                  "status": "complete"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "temp_2m_change_24h",
+          "name": "temp_2m_change_24h",
+          "group": "Temperature",
+          "palette_status": "temporary_copy",
+          "regions": {
+            "CONUS_hrrr": {
+              "cycles": {
+                "20261223_05z": {
+                  "hours": [
+                    0
+                  ],
+                  "gifs": [],
+                  "videos": [],
                   "status": "complete"
                 }
               }
