@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-23T05:52:45Z",
+  "generated_at": "2026-12-24T05:05:00Z",
   "refresh_interval_s": 60,
   "asset_prefix": "https://huggingface.co/datasets/Parth121104/spartan-weather-demo-20261204/resolve/main/",
   "logo_path": "",
@@ -44774,6 +44774,517 @@
                     "vort_850mb_f000-f024.gif"
                   ],
                   "videos": [],
+                  "status": "complete"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "refs": {
+      "label": "REFS",
+      "default_region": "CONUS_hrrr",
+      "status": "active",
+      "note": "",
+      "layers": [
+        {
+          "id": "precip_1h",
+          "name": "precip_1h",
+          "group": "Precipitation",
+          "palette_status": "pending_reference",
+          "regions": {
+            "CONUS_hrrr": {
+              "cycles": {
+                "20261224_00z": {
+                  "hours": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10,
+                    11,
+                    12,
+                    13,
+                    14,
+                    15,
+                    16,
+                    17,
+                    18,
+                    19,
+                    20,
+                    21,
+                    22,
+                    23,
+                    24,
+                    25,
+                    26,
+                    27,
+                    28,
+                    29,
+                    30,
+                    31,
+                    32,
+                    33,
+                    34,
+                    35,
+                    36,
+                    37,
+                    38,
+                    39,
+                    40,
+                    41,
+                    42,
+                    43,
+                    44,
+                    45,
+                    46,
+                    47,
+                    48,
+                    49,
+                    50,
+                    51,
+                    52,
+                    53,
+                    54,
+                    55,
+                    56,
+                    57,
+                    58,
+                    59,
+                    60
+                  ],
+                  "gifs": [
+                    "precip_1h_f001-f060.gif",
+                    "precip_1h_f001-f060_1200w.gif"
+                  ],
+                  "videos": [
+                    "precip_1h_f001-f060.mp4"
+                  ],
+                  "status": "complete"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "reflectivity_comp",
+          "name": "reflectivity_comp",
+          "group": "Upper air",
+          "palette_status": "temporary_copy",
+          "regions": {
+            "CONUS_hrrr": {
+              "cycles": {
+                "20261224_00z": {
+                  "hours": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10,
+                    11,
+                    12,
+                    13,
+                    14,
+                    15,
+                    16,
+                    17,
+                    18,
+                    19,
+                    20,
+                    21,
+                    22,
+                    23,
+                    24,
+                    25,
+                    26,
+                    27,
+                    28,
+                    29,
+                    30,
+                    31,
+                    32,
+                    33,
+                    34,
+                    35,
+                    36,
+                    37,
+                    38,
+                    39,
+                    40,
+                    41,
+                    42,
+                    43,
+                    44,
+                    45,
+                    46,
+                    47,
+                    48,
+                    49,
+                    50,
+                    51,
+                    52,
+                    53,
+                    54,
+                    55,
+                    56,
+                    57,
+                    58,
+                    59,
+                    60
+                  ],
+                  "gifs": [
+                    "reflectivity_comp_f001-f060.gif",
+                    "reflectivity_comp_f001-f060_1200w.gif"
+                  ],
+                  "videos": [
+                    "reflectivity_comp_f001-f060.mp4"
+                  ],
+                  "status": "complete"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "snowfall_1h",
+          "name": "snowfall_1h",
+          "group": "Precipitation",
+          "palette_status": "temporary_copy",
+          "regions": {
+            "CONUS_hrrr": {
+              "cycles": {
+                "20261224_00z": {
+                  "hours": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10,
+                    11,
+                    12,
+                    13,
+                    14,
+                    15,
+                    16,
+                    17,
+                    18,
+                    19,
+                    20,
+                    21,
+                    22,
+                    23,
+                    24,
+                    25,
+                    26,
+                    27,
+                    28,
+                    29,
+                    30,
+                    31,
+                    32,
+                    33,
+                    34,
+                    35,
+                    36,
+                    37,
+                    38,
+                    39,
+                    40,
+                    41,
+                    42,
+                    43,
+                    44,
+                    45,
+                    46,
+                    47,
+                    48,
+                    49,
+                    50,
+                    51,
+                    52,
+                    53,
+                    54,
+                    55,
+                    56,
+                    57,
+                    58,
+                    59,
+                    60
+                  ],
+                  "gifs": [
+                    "snowfall_1h_f001-f060.gif",
+                    "snowfall_1h_f001-f060_1200w.gif"
+                  ],
+                  "videos": [
+                    "snowfall_1h_f001-f060.mp4"
+                  ],
+                  "status": "complete"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "pwat",
+          "name": "PWAT",
+          "group": "Precipitation",
+          "palette_status": "temporary_copy",
+          "regions": {
+            "CONUS_hrrr": {
+              "cycles": {
+                "20261224_00z": {
+                  "hours": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10,
+                    11,
+                    12,
+                    13,
+                    14,
+                    15,
+                    16,
+                    17,
+                    18,
+                    19,
+                    20,
+                    21,
+                    22,
+                    23,
+                    24,
+                    25,
+                    26,
+                    27,
+                    28,
+                    29,
+                    30,
+                    31,
+                    32,
+                    33,
+                    34,
+                    35,
+                    36,
+                    37,
+                    38,
+                    39,
+                    40,
+                    41,
+                    42,
+                    43,
+                    44,
+                    45,
+                    46,
+                    47,
+                    48,
+                    49,
+                    50,
+                    51,
+                    52,
+                    53,
+                    54,
+                    55,
+                    56,
+                    57,
+                    58,
+                    59,
+                    60
+                  ],
+                  "gifs": [
+                    "pwat_f001-f060_1200w.gif"
+                  ],
+                  "videos": [
+                    "pwat_f001-f060.mp4"
+                  ],
+                  "status": "complete"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "cape_sfc",
+          "name": "cape_sfc",
+          "group": "Severe weather",
+          "palette_status": "temporary_copy",
+          "regions": {
+            "CONUS_hrrr": {
+              "cycles": {
+                "20261224_00z": {
+                  "hours": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10,
+                    11,
+                    12,
+                    13,
+                    14,
+                    15,
+                    16,
+                    17,
+                    18,
+                    19,
+                    20,
+                    21,
+                    22,
+                    23,
+                    24,
+                    25,
+                    26,
+                    27,
+                    28,
+                    29,
+                    30,
+                    31,
+                    32,
+                    33,
+                    34,
+                    35,
+                    36,
+                    37,
+                    38,
+                    39,
+                    40,
+                    41,
+                    42,
+                    43,
+                    44,
+                    45,
+                    46,
+                    47,
+                    48,
+                    49,
+                    50,
+                    51,
+                    52,
+                    53,
+                    54,
+                    55,
+                    56,
+                    57,
+                    58,
+                    59,
+                    60
+                  ],
+                  "gifs": [
+                    "cape_sfc_f001-f060.gif",
+                    "cape_sfc_f001-f060_1200w.gif"
+                  ],
+                  "videos": [
+                    "cape_sfc_f001-f060.mp4"
+                  ],
+                  "status": "complete"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "helicity_0_3km",
+          "name": "helicity_0_3km",
+          "group": "Severe weather",
+          "palette_status": "awaiting_bar",
+          "regions": {
+            "CONUS_hrrr": {
+              "cycles": {
+                "20261224_00z": {
+                  "hours": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10,
+                    11,
+                    12,
+                    13,
+                    14,
+                    15,
+                    16,
+                    17,
+                    18,
+                    19,
+                    20,
+                    21,
+                    22,
+                    23,
+                    24,
+                    25,
+                    26,
+                    27,
+                    28,
+                    29,
+                    30,
+                    31,
+                    32,
+                    33,
+                    34,
+                    35,
+                    36,
+                    37,
+                    38,
+                    39,
+                    40,
+                    41,
+                    42,
+                    43,
+                    44,
+                    45,
+                    46,
+                    47,
+                    48,
+                    49,
+                    50,
+                    51,
+                    52,
+                    53,
+                    54,
+                    55,
+                    56,
+                    57,
+                    58,
+                    59,
+                    60
+                  ],
+                  "gifs": [
+                    "helicity_0_3km_f001-f060.gif",
+                    "helicity_0_3km_f001-f060_1200w.gif"
+                  ],
+                  "videos": [
+                    "helicity_0_3km_f001-f060.mp4"
+                  ],
                   "status": "complete"
                 }
               }
