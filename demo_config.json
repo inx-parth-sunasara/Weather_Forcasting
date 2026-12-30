@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-29T10:58:43Z",
+  "generated_at": "2026-12-30T06:38:25Z",
   "refresh_interval_s": 60,
   "asset_prefix": "https://huggingface.co/datasets/Parth121104/spartan-weather-demo-20261204/resolve/main/",
   "logo_path": "",
@@ -51153,6 +51153,973 @@
           "id": "mslp_5d_anom",
           "name": "mslp_5d_anom",
           "group": "Upper air",
+          "palette_status": "temporary_copy",
+          "regions": {}
+        }
+      ]
+    },
+    "icon": {
+      "label": "ICON",
+      "default_region": "CONUS_mercator",
+      "status": "active",
+      "note": "",
+      "layers": [
+        {
+          "id": "mslp",
+          "name": "MSLP",
+          "group": "Upper air",
+          "palette_status": "placeholder",
+          "regions": {
+            "CONUS_mercator": {
+              "cycles": {
+                "20261229_06z": {
+                  "hours": [
+                    0,
+                    3,
+                    6,
+                    9,
+                    12,
+                    15,
+                    18,
+                    21,
+                    24,
+                    27,
+                    30,
+                    33,
+                    36,
+                    39,
+                    42,
+                    45,
+                    48,
+                    51,
+                    54,
+                    57,
+                    60,
+                    63,
+                    66,
+                    69,
+                    72,
+                    75,
+                    78,
+                    81,
+                    84,
+                    87,
+                    90,
+                    93,
+                    96,
+                    99,
+                    102,
+                    105,
+                    108,
+                    111,
+                    114,
+                    117,
+                    120
+                  ],
+                  "gifs": [
+                    "mslp_f000-f069.gif",
+                    "mslp_f000-f069_1200w.gif",
+                    "mslp_f072-f120.gif"
+                  ],
+                  "videos": [
+                    "mslp_f000-f120.mp4"
+                  ],
+                  "status": "complete"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "wind_10m_mslp",
+          "name": "wind_10m_mslp",
+          "group": "Wind",
+          "palette_status": "temporary_copy",
+          "regions": {
+            "CONUS_mercator": {
+              "cycles": {
+                "20261229_06z": {
+                  "hours": [
+                    0,
+                    3,
+                    6,
+                    9,
+                    12,
+                    15,
+                    18,
+                    21,
+                    24,
+                    27,
+                    30,
+                    33,
+                    36,
+                    39,
+                    42,
+                    45,
+                    48,
+                    51,
+                    54,
+                    57,
+                    60,
+                    63,
+                    66,
+                    69,
+                    72,
+                    75,
+                    78,
+                    81,
+                    84,
+                    87,
+                    90,
+                    93,
+                    96,
+                    99,
+                    102,
+                    105,
+                    108,
+                    111,
+                    114,
+                    117,
+                    120
+                  ],
+                  "gifs": [
+                    "wind_10m_mslp_f000-f069.gif",
+                    "wind_10m_mslp_f072-f120.gif"
+                  ],
+                  "videos": [
+                    "wind_10m_mslp_f000-f120.mp4"
+                  ],
+                  "status": "complete"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "precip_3h",
+          "name": "precip_3h",
+          "group": "Precipitation",
+          "palette_status": "temporary_copy",
+          "regions": {
+            "CONUS_mercator": {
+              "cycles": {
+                "20261229_06z": {
+                  "hours": [
+                    3,
+                    6,
+                    9,
+                    12,
+                    15,
+                    18,
+                    21,
+                    24,
+                    27,
+                    30,
+                    33,
+                    36,
+                    39,
+                    42,
+                    45,
+                    48,
+                    51,
+                    54,
+                    57,
+                    60,
+                    63,
+                    66,
+                    69,
+                    72,
+                    75,
+                    78,
+                    81,
+                    84,
+                    87,
+                    90,
+                    93,
+                    96,
+                    99,
+                    102,
+                    105,
+                    108,
+                    111,
+                    114,
+                    117,
+                    120
+                  ],
+                  "gifs": [
+                    "precip_3h_f003-f069.gif",
+                    "precip_3h_f072-f120.gif"
+                  ],
+                  "videos": [
+                    "precip_3h_f003-f120.mp4"
+                  ],
+                  "status": "complete"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "precip_total",
+          "name": "precip_total",
+          "group": "Precipitation",
+          "palette_status": "temporary_copy",
+          "regions": {
+            "CONUS_mercator": {
+              "cycles": {
+                "20261229_06z": {
+                  "hours": [
+                    0,
+                    3,
+                    6,
+                    9,
+                    12,
+                    15,
+                    18,
+                    21,
+                    24,
+                    27,
+                    30,
+                    33,
+                    36,
+                    39,
+                    42,
+                    45,
+                    48,
+                    51,
+                    54,
+                    57,
+                    60,
+                    63,
+                    66,
+                    69,
+                    72,
+                    75,
+                    78,
+                    81,
+                    84,
+                    87,
+                    90,
+                    93,
+                    96,
+                    99,
+                    102,
+                    105,
+                    108,
+                    111,
+                    114,
+                    117,
+                    120
+                  ],
+                  "gifs": [
+                    "precip_total_f000-f069.gif",
+                    "precip_total_f072-f120.gif"
+                  ],
+                  "videos": [
+                    "precip_total_f000-f120.mp4"
+                  ],
+                  "status": "complete"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "snowfall",
+          "name": "Snowfall",
+          "group": "Precipitation",
+          "palette_status": "temporary_copy",
+          "regions": {
+            "CONUS_mercator": {
+              "cycles": {
+                "20261229_06z": {
+                  "hours": [
+                    0,
+                    3,
+                    6,
+                    9,
+                    12,
+                    15,
+                    18,
+                    21,
+                    24,
+                    27,
+                    30,
+                    33,
+                    36,
+                    39,
+                    42,
+                    45,
+                    48,
+                    51,
+                    54,
+                    57,
+                    60,
+                    63,
+                    66,
+                    69,
+                    72,
+                    75,
+                    78,
+                    81,
+                    84,
+                    87,
+                    90,
+                    93,
+                    96,
+                    99,
+                    102,
+                    105,
+                    108,
+                    111,
+                    114,
+                    117,
+                    120
+                  ],
+                  "gifs": [
+                    "snowfall_f000-f069.gif",
+                    "snowfall_f072-f120.gif"
+                  ],
+                  "videos": [
+                    "snowfall_f000-f120.mp4"
+                  ],
+                  "status": "complete"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "temperature_2m",
+          "name": "temperature_2m",
+          "group": "Temperature",
+          "palette_status": "temporary_copy",
+          "regions": {
+            "CONUS_mercator": {
+              "cycles": {
+                "20261229_06z": {
+                  "hours": [
+                    0,
+                    3,
+                    6,
+                    9,
+                    12,
+                    15,
+                    18,
+                    21,
+                    24,
+                    27,
+                    30,
+                    33,
+                    36,
+                    39,
+                    42,
+                    45,
+                    48,
+                    51,
+                    54,
+                    57,
+                    60,
+                    63,
+                    66,
+                    69,
+                    72,
+                    75,
+                    78,
+                    81,
+                    84,
+                    87,
+                    90,
+                    93,
+                    96,
+                    99,
+                    102,
+                    105,
+                    108,
+                    111,
+                    114,
+                    117,
+                    120
+                  ],
+                  "gifs": [
+                    "temperature_2m_f000-f069.gif",
+                    "temperature_2m_f072-f120.gif"
+                  ],
+                  "videos": [
+                    "temperature_2m_f000-f120.mp4"
+                  ],
+                  "status": "complete"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "temp_2m_max",
+          "name": "temp_2m_max",
+          "group": "Temperature",
+          "palette_status": "temporary_copy",
+          "regions": {
+            "CONUS_mercator": {
+              "cycles": {
+                "20261229_06z": {
+                  "hours": [
+                    6,
+                    12,
+                    18,
+                    24,
+                    30,
+                    36,
+                    42,
+                    48,
+                    54,
+                    60,
+                    66,
+                    72,
+                    78,
+                    84,
+                    90,
+                    96,
+                    102,
+                    108,
+                    114,
+                    120
+                  ],
+                  "gifs": [
+                    "temp_2m_max_f006-f066.gif",
+                    "temp_2m_max_f072-f120.gif"
+                  ],
+                  "videos": [
+                    "temp_2m_max_f006-f120.mp4"
+                  ],
+                  "status": "complete"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "temp_2m_min",
+          "name": "temp_2m_min",
+          "group": "Temperature",
+          "palette_status": "temporary_copy",
+          "regions": {
+            "CONUS_mercator": {
+              "cycles": {
+                "20261229_06z": {
+                  "hours": [
+                    6,
+                    12,
+                    18,
+                    24,
+                    30,
+                    36,
+                    42,
+                    48,
+                    54,
+                    60,
+                    66,
+                    72,
+                    78,
+                    84,
+                    90,
+                    96,
+                    102,
+                    108,
+                    114,
+                    120
+                  ],
+                  "gifs": [
+                    "temp_2m_min_f006-f066.gif",
+                    "temp_2m_min_f072-f120.gif"
+                  ],
+                  "videos": [
+                    "temp_2m_min_f006-f120.mp4"
+                  ],
+                  "status": "complete"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "temp_850mb",
+          "name": "temp_850mb",
+          "group": "Temperature",
+          "palette_status": "temporary_copy",
+          "regions": {
+            "CONUS_mercator": {
+              "cycles": {
+                "20261229_06z": {
+                  "hours": [
+                    0,
+                    3,
+                    6,
+                    9,
+                    12,
+                    15,
+                    18,
+                    21,
+                    24,
+                    27,
+                    30,
+                    33,
+                    36,
+                    39,
+                    42,
+                    45,
+                    48,
+                    51,
+                    54,
+                    57,
+                    60,
+                    63,
+                    66,
+                    69,
+                    72,
+                    75,
+                    78,
+                    81,
+                    84,
+                    87,
+                    90,
+                    93,
+                    96,
+                    99,
+                    102,
+                    105,
+                    108,
+                    111,
+                    114,
+                    117,
+                    120
+                  ],
+                  "gifs": [
+                    "temp_850mb_f000-f069.gif",
+                    "temp_850mb_f000-f069_1200w.gif",
+                    "temp_850mb_f072-f120.gif"
+                  ],
+                  "videos": [
+                    "temp_850mb_f000-f120.mp4"
+                  ],
+                  "status": "complete"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "temp_500mb",
+          "name": "temp_500mb",
+          "group": "Temperature",
+          "palette_status": "temporary_copy",
+          "regions": {
+            "CONUS_mercator": {
+              "cycles": {
+                "20261229_06z": {
+                  "hours": [
+                    0,
+                    3,
+                    6,
+                    9,
+                    12,
+                    15,
+                    18,
+                    21,
+                    24,
+                    27,
+                    30,
+                    33,
+                    36,
+                    39,
+                    42,
+                    45,
+                    48,
+                    51,
+                    54,
+                    57,
+                    60,
+                    63,
+                    66,
+                    69,
+                    72,
+                    75,
+                    78,
+                    81,
+                    84,
+                    87,
+                    90,
+                    93,
+                    96,
+                    99,
+                    102,
+                    105,
+                    108,
+                    111,
+                    114,
+                    117,
+                    120
+                  ],
+                  "gifs": [
+                    "temp_500mb_f000-f069.gif",
+                    "temp_500mb_f072-f120.gif"
+                  ],
+                  "videos": [
+                    "temp_500mb_f000-f120.mp4"
+                  ],
+                  "status": "complete"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "wind_850mb",
+          "name": "wind_850mb",
+          "group": "Wind",
+          "palette_status": "temporary_copy",
+          "regions": {
+            "CONUS_mercator": {
+              "cycles": {
+                "20261229_06z": {
+                  "hours": [
+                    0,
+                    3,
+                    6,
+                    9,
+                    12,
+                    15,
+                    18,
+                    21,
+                    24,
+                    27,
+                    30,
+                    33,
+                    36,
+                    39,
+                    42,
+                    45,
+                    48,
+                    51,
+                    54,
+                    57,
+                    60,
+                    63,
+                    66,
+                    69,
+                    72,
+                    75,
+                    78,
+                    81,
+                    84,
+                    87,
+                    90,
+                    93,
+                    96,
+                    99,
+                    102,
+                    105,
+                    108,
+                    111,
+                    114,
+                    117,
+                    120
+                  ],
+                  "gifs": [
+                    "wind_850mb_f000-f069.gif",
+                    "wind_850mb_f000-f069_1200w.gif",
+                    "wind_850mb_f072-f120.gif"
+                  ],
+                  "videos": [
+                    "wind_850mb_f000-f120.mp4"
+                  ],
+                  "status": "complete"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "wind_300mb",
+          "name": "wind_300mb",
+          "group": "Wind",
+          "palette_status": "client_code",
+          "regions": {
+            "CONUS_mercator": {
+              "cycles": {
+                "20261229_06z": {
+                  "hours": [
+                    0,
+                    3,
+                    6,
+                    9,
+                    12,
+                    15,
+                    18,
+                    21,
+                    24,
+                    27,
+                    30,
+                    33,
+                    36,
+                    39,
+                    42,
+                    45,
+                    48,
+                    51,
+                    54,
+                    57,
+                    60,
+                    63,
+                    66,
+                    69,
+                    72,
+                    75,
+                    78,
+                    81,
+                    84,
+                    87,
+                    90,
+                    93,
+                    96,
+                    99,
+                    102,
+                    105,
+                    108,
+                    111,
+                    114,
+                    117,
+                    120
+                  ],
+                  "gifs": [
+                    "wind_300mb_f000-f069.gif",
+                    "wind_300mb_f000-f069_1200w.gif",
+                    "wind_300mb_f072-f120.gif",
+                    "wind_300mb_f072-f120_1200w.gif"
+                  ],
+                  "videos": [
+                    "wind_300mb_f000-f120.mp4"
+                  ],
+                  "status": "complete"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "wind_250mb",
+          "name": "wind_250mb",
+          "group": "Wind",
+          "palette_status": "client_code",
+          "regions": {
+            "CONUS_mercator": {
+              "cycles": {
+                "20261229_06z": {
+                  "hours": [
+                    0,
+                    3,
+                    6,
+                    9,
+                    12,
+                    15,
+                    18,
+                    21,
+                    24,
+                    27,
+                    30,
+                    33,
+                    36,
+                    39,
+                    42,
+                    45,
+                    48,
+                    51,
+                    54,
+                    57,
+                    60,
+                    63,
+                    66,
+                    69,
+                    72,
+                    75,
+                    78,
+                    81,
+                    84,
+                    87,
+                    90,
+                    93,
+                    96,
+                    99,
+                    102,
+                    105,
+                    108,
+                    111,
+                    114,
+                    117,
+                    120
+                  ],
+                  "gifs": [
+                    "wind_250mb_f000-f069.gif",
+                    "wind_250mb_f000-f069_1200w.gif",
+                    "wind_250mb_f072-f120.gif"
+                  ],
+                  "videos": [
+                    "wind_250mb_f000-f120.mp4"
+                  ],
+                  "status": "complete"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "vort_850mb_rel",
+          "name": "vort_850mb_rel",
+          "group": "Upper air",
+          "palette_status": "temporary_copy",
+          "regions": {
+            "CONUS_mercator": {
+              "cycles": {
+                "20261229_06z": {
+                  "hours": [
+                    0,
+                    3,
+                    6,
+                    9,
+                    12,
+                    15,
+                    18,
+                    21,
+                    24,
+                    27,
+                    30,
+                    33,
+                    36,
+                    39,
+                    42,
+                    45,
+                    48,
+                    51,
+                    54,
+                    57,
+                    60,
+                    63,
+                    66,
+                    69,
+                    72,
+                    75,
+                    78,
+                    81,
+                    84,
+                    87,
+                    90,
+                    93,
+                    96,
+                    99,
+                    102,
+                    105,
+                    108,
+                    111,
+                    114,
+                    117,
+                    120
+                  ],
+                  "gifs": [
+                    "vort_850mb_rel_f000-f069.gif",
+                    "vort_850mb_rel_f072-f120.gif"
+                  ],
+                  "videos": [
+                    "vort_850mb_rel_f000-f120.mp4"
+                  ],
+                  "status": "complete"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "vort_500mb_rel",
+          "name": "vort_500mb_rel",
+          "group": "Upper air",
+          "palette_status": "temporary_copy",
+          "regions": {
+            "CONUS_mercator": {
+              "cycles": {
+                "20261229_06z": {
+                  "hours": [
+                    0,
+                    3,
+                    6,
+                    9,
+                    12,
+                    15,
+                    18,
+                    21,
+                    24,
+                    27,
+                    30,
+                    33,
+                    36,
+                    39,
+                    42,
+                    45,
+                    48,
+                    51,
+                    54,
+                    57,
+                    60,
+                    63,
+                    66,
+                    69,
+                    72,
+                    75,
+                    78,
+                    81,
+                    84,
+                    87,
+                    90,
+                    93,
+                    96,
+                    99,
+                    102,
+                    105,
+                    108,
+                    111,
+                    114,
+                    117,
+                    120
+                  ],
+                  "gifs": [
+                    "vort_500mb_rel_f000-f069.gif",
+                    "vort_500mb_rel_f072-f120.gif"
+                  ],
+                  "videos": [
+                    "vort_500mb_rel_f000-f120.mp4"
+                  ],
+                  "status": "complete"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "t2m_anom_f",
+          "name": "t2m_anom_f",
+          "group": "Upper air",
+          "palette_status": "temporary_copy",
+          "regions": {}
+        },
+        {
+          "id": "temp_850mb_anom",
+          "name": "temp_850mb_anom",
+          "group": "Temperature",
+          "palette_status": "temporary_copy",
+          "regions": {}
+        },
+        {
+          "id": "temp_500mb_anom",
+          "name": "temp_500mb_anom",
+          "group": "Temperature",
           "palette_status": "temporary_copy",
           "regions": {}
         }
